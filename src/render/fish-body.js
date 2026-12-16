@@ -260,6 +260,8 @@ export function fishBodyFill(sprite, metrics, {
   turnScale = 1,
   facing = 1,
   phase = 0,
+  trail = 0,
+  bend = 0,
   deformationStrength = 1,
   pitch = 0,
   color,
@@ -287,7 +289,7 @@ export function fishBodyFill(sprite, metrics, {
   if (!(radiusX > 0) || !(radiusY > 0)) return [];
 
   const cellAspect = metrics.cellHeight / metrics.cellWidth;
-  const pose = { facing, phase, deformationStrength, turnScale, pitch, cellAspect };
+  const pose = { facing, phase, trail, bend, deformationStrength, turnScale, pitch, cellAspect };
   const bodyPixels = radiusX * 2 * metrics.cellWidth * scale;
   const samples = clamp(
     Math.ceil(bodyPixels / AXIS_SAMPLE_PIXELS),

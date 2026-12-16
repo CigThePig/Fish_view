@@ -134,11 +134,14 @@ test("persistence stores individuals and plants but not the identity-free school
     } = restored.individuals[index];
     const {
       activity: evolvedActivity,
+      swim: evolvedSwim,
       attention: evolvedAttention,
       viewerRelationship: evolvedViewerRelationship,
       ...evolvedPersistent
     } = evolved.individuals[index];
     assert.deepEqual(restoredPersistent, evolvedPersistent);
+    assert.ok(evolvedSwim);
+    assert.equal("swim" in saved.individuals[index], false);
     assert.equal(restoredActivity.current, evolvedPersistent.behavior.current);
     assert.equal(restoredActivity.targetType, null);
     assert.equal(evolvedActivity.current, "touch-react");

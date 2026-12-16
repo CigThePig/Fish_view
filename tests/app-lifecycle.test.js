@@ -75,6 +75,15 @@ test("the application resumes one aquarium after suspension and displays restore
   };
   const save = () => { intervals[0](); return JSON.parse([...stored.values()][0]).state; };
   const touches = () => save().individuals.reduce((sum, fish) => sum + fish.history.touches, 0);
+  // Uneven display intervals still advance three 100 ms steps. At the
+  // restored 3600x clock setting that amounts to 0.3 aquarium hours.
+  const startHour = save().timeOfDayHours;
+  for (const ms of [66, 56, 80, 24, 74]) {
+    now += ms;
+    animationFrame(now);
+  }
+  const elapsedHours = (save().timeOfDayHours - startHour + 24) % 24;
+  assert.ok(Math.abs(elapsedHours - 0.3) < 1e-7, `elapsed ${elapsedHours} hours`);
   for (const [width, height] of [[800,480],[1920,1080],[844,390],[390,844],[360,800]]) {
     const scale = Math.min(width/800,height/480);
     bounds = {left:(width-800*scale)/2,top:(height-480*scale)/2,width:800*scale,height:480*scale};
@@ -193,4 +202,16 @@ test("the application resumes one aquarium after suspension and displays restore
   assert.equal(speed.value, String(DEFAULT_SETTINGS.schoolSpeed));
   assert.equal(nodes.get("#time-scale").value, "1");
   assert.equal(nodes.get('[data-output="schoolSpeed"]').textContent, speed.value);
+
+  // A visit to the disposable preview must not touch the same origin's save.
+  savePersistedState(createAquariumState({ settings: { schoolSpeed: 1.8 } }), now);
+  const beforePreview = [...stored];
+  globalThis.location.search = "?preview=mature";
+  await import("../src/app.js?audit-preview");
+  assert.equal(speed.value, String(DEFAULT_SETTINGS.schoolSpeed));
+  intervals.at(-1)();
+  nodes.get("#reset-simulation").listeners.get("click")();
+  document.visibilityState = "hidden";
+  document.listeners.get("visibilitychange")();
+  assert.deepEqual([...stored], beforePreview);
 });

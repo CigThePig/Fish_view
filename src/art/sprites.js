@@ -109,7 +109,7 @@ export const individualSprites = Object.freeze([
  * young fish.
  */
 const SHARED_FRY = Object.freeze([
-  Object.freeze({ label: "fry-1", shape: Object.freeze(["·"]), mask: Object.freeze(["7"]), body: false }),
+  Object.freeze({ label: "fry-1", shape: Object.freeze([">o"]), mask: Object.freeze(["67"]), body: false }),
   Object.freeze({ label: "fry-2", shape: Object.freeze([">>"]), mask: Object.freeze(["65"]), body: false }),
 ]);
 

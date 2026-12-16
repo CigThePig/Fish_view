@@ -48,8 +48,8 @@ export const STEERING_PROFILES = Object.freeze({
     accelerationResponse: 1.2,
     turningResponse: 1.12,
     verticalSpeedScale: 0.58,
-    maximumSpeed: 0.7,
-    pitchScale: 0.45,
+    maximumSpeed: 1.22,
+    pitchScale: 0.78,
     pitchResponse: 3,
     turnDuration: 0.78,
   }),
@@ -57,7 +57,7 @@ export const STEERING_PROFILES = Object.freeze({
     accelerationResponse: 1.35,
     turningResponse: 1.45,
     verticalSpeedScale: 0.78,
-    maximumSpeed: 0.74,
+    maximumSpeed: 1.12,
     approachRadius: 1.2,
     arrivalSpeedScale: 0.45,
     pitchScale: 0.68,
@@ -344,12 +344,12 @@ export const STEERING_PROFILES = Object.freeze({
 // a school stays tunable separately from the value every fish starts at.
 export const SCENE_TUNING = Object.freeze({
   cruise: Object.freeze({
-    speedBase: 0.2,
-    speedActivity: 0.32,
-    depthWaveRows: 0.8,
+    speedBase: 0.38,
+    speedActivity: 0.46,
+    depthWaveRows: 2.1,
   }),
   "open-water-wander": Object.freeze({
-    speedBase: 0.27,
+    speedBase: 0.38,
     speedCuriosity: 0.24,
     speedAffinity: 0.08,
   }),

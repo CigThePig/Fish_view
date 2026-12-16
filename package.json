@@ -20,6 +20,7 @@
     "measure:screen": "node tools/measure-screen-legibility.mjs",
     "measure:feeding": "node tools/measure-substrate-feeding.mjs",
     "measure:relationship": "node tools/measure-viewer-relationship.mjs",
+    "capture:motion": "node tools/capture-motion.mjs",
     "capture:behaviors": "node tools/capture-behavior-showcase.mjs",
     "capture:phase7-baseline": "node tools/capture-phase7-readability-baseline.mjs",
     "capture:interaction": "node tools/capture-interaction.mjs",

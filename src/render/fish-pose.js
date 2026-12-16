@@ -44,6 +44,8 @@ function clamp(value, minimum, maximum) {
 export function poseCoordinate(source, column, row, {
   facing = 1,
   phase = 0,
+  trail = 0,
+  bend = 0,
   deformationStrength = 1,
   turnScale = 1,
   pitch = 0,
@@ -53,14 +55,15 @@ export function poseCoordinate(source, column, row, {
     ? 0
     : clamp(1 - column / (source.width - 1), 0, 1);
   const displayColumn = facing < 0 ? source.width - 1 - column : column;
-  const columnSpacing = 1 + Math.sin(phase + tail * 0.9) * 0.018 * deformationStrength;
-  const rowSpacing = 1 + Math.sin(phase * 0.72 + column * 0.31) * 0.012 * deformationStrength;
-  const localX = (displayColumn - (source.width - 1) / 2) * columnSpacing * turnScale;
-  const localY = (row - (source.height - 1) / 2) * rowSpacing;
-  const tailWeight = 0.1 + Math.pow(tail, 1.65) * 0.9;
-  const bodyWave = Math.sin(phase - column * 0.22) * 0.145 * tailWeight * deformationStrength;
-  const tailBeat = Math.sin(phase * 1.04 + 0.45) * 0.065 * Math.pow(tail, 3) * deformationStrength;
-  const pitched = pitchCoordinate(localX, localY + bodyWave + tailBeat, {
+  const sweep = Math.sin(phase - tail * 3.2);
+  const localX = ((displayColumn - (source.width - 1) / 2)
+    + facing * tail ** 3 * sweep * sweep * 0.42 * deformationStrength) * turnScale
+    - trail * tail ** 2;
+  const fin = Math.abs(sweep) * deformationStrength * tail ** 3;
+  const localY = (row - (source.height - 1) / 2) * (1 - 0.14 * fin);
+  // The head leads the pitch change. The caudal fin catches up last.
+  const bodyWave = (sweep * 0.34 * deformationStrength - bend * 0.35) * tail ** 2;
+  const pitched = pitchCoordinate(localX, localY + bodyWave, {
     facing,
     pitch,
     cellAspect,
@@ -76,6 +79,8 @@ export function poseCoordinate(source, column, row, {
 export function poseSprite(sprite, {
   facing = 1,
   phase = 0,
+  trail = 0,
+  bend = 0,
   deformationStrength = 1,
   turnScale = 1,
   pitch = 0,
@@ -86,6 +91,8 @@ export function poseSprite(sprite, {
     const posed = poseCoordinate(source, point.column, point.row, {
       facing,
       phase,
+      trail,
+      bend,
       deformationStrength,
       turnScale,
       pitch,

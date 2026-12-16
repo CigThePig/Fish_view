@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { glyphBounds, glyphsForObject } from "../src/render/scene.js";
-import { bodyMotionForFish, render } from "../src/render/render.js";
+import { render } from "../src/render/render.js";
 import { createBubbleWorldRecords } from "../src/sim/bubbles.js";
 import {
   CHASE_BREAK_SECONDS,
@@ -581,15 +581,27 @@ test("resting locomotion and body rhythm are measurably quieter than cruise", ()
   assert.ok(restTarget.speed < cruiseTarget.speed * 0.3);
   assert.ok(restTarget.choreography.turningResponse < cruiseTarget.choreography.turningResponse * 0.5);
 
-  const restBody = bodyMotionForFish(resting);
-  const cruiseBody = bodyMotionForFish(cruising);
-  const chaseBody = bodyMotionForFish({
-    ...source,
-    vx: 0.8,
-    activity: createActivityState(ACTIVITIES.playfulChase),
+  // Compare actual integrated strokes, including the quiet glides, over
+  // the same interval. Activity labels alone no longer set a playback rate.
+  function rhythm(fish, target) {
+    let effort = 0;
+    let radians = 0;
+    for (let frame = 0; frame < 100; frame += 1) {
+      const { vx, vy, swim } = steerActivityVelocity(fish, target, { realDelta: 0.1 });
+      if (fish.swim) radians += (swim.phase - fish.swim.phase + 2 * Math.PI) % (2 * Math.PI);
+      effort += swim.effort;
+      fish = { ...fish, vx, vy, swim };
+    }
+    return { radians, effort };
+  }
+  const rest = rhythm(resting, restTarget);
+  const cruise = rhythm(cruising, cruiseTarget);
+  const chase = rhythm(withActivity(source, "social", ACTIVITIES.playfulChase), {
+    x: source.x + 5, y: source.y, speed: 2, playfulChase: true,
+    choreographyPhase: "pursuit", choreography: { maximumSpeed: 2 },
   });
-  assert.ok(restBody.rate < cruiseBody.rate * 0.5);
-  assert.ok(restBody.deformation < cruiseBody.deformation * 0.5);
-  assert.ok(chaseBody.rate > cruiseBody.rate * 1.5);
-  assert.ok(chaseBody.deformation > cruiseBody.deformation * 1.3);
+  assert.ok(rest.radians < cruise.radians * 0.7);
+  assert.ok(rest.effort < cruise.effort * 0.5);
+  assert.ok(chase.radians > cruise.radians * 1.3);
+  assert.ok(chase.effort > cruise.effort * 1.4);
 });

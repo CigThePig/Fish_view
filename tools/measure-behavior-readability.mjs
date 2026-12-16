@@ -174,8 +174,13 @@ for (const row of rows) {
 const failures = [];
 {
   const sample = Object.fromEntries(rows.map((row) => [row.activity, row]));
-  if (!(sample["bubble-investigate"].peakSpeed > sample.cruise.peakSpeed * 1.7)) {
-    failures.push(`landscape: bubble peak speed is not distinct from cruise`);
+  // A cruise can now have a brief, fast kick. Check the actual pursuit:
+  // close on a real bubble, climb, then slow for a look.
+  const bubble = sample["bubble-investigate"];
+  if (!(Number.isFinite(bubble.minimumBubbleDistance) && bubble.minimumBubbleDistance < 3.5
+    && bubble.verticalTravel > sample.cruise.verticalTravel * 1.6
+    && bubble.peakSpeed > bubble.averageSpeed * 1.5)) {
+    failures.push("landscape: bubble pursuit lacks approach, vertical travel or braking");
   }
   if (!(sample["bubble-investigate"].peakAbsPitch > sample.cruise.peakAbsPitch + 15)) {
     failures.push(`landscape: bubble pitch is not distinct from cruise`);

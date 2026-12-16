@@ -11,6 +11,7 @@ import {
   chaseArcPhase,
   chaseArcProgress,
 } from "./chase-arc.js";
+import { swimStroke } from "./swim.js";
 import { WATERLINE_ROWS } from "./config.js";
 import { clamp, traitsFromSeed } from "./entities.js";
 import { fishSpriteWidth } from "./fish-growth.js";
@@ -119,7 +120,7 @@ function clearanceAwareChaseEvasion(fish, state, direction, speed) {
 // so a naturally slow fish cannot make a frozen chase sentence unreadable.
 export function locomotionPaceForFish(fish) {
   const seed = Number.isFinite(fish?.seed) ? fish.seed >>> 0 : 0;
-  return sampleRange(seed, 9137, 0.84, 1.16);
+  return sampleRange(seed, 9137, 0.79, 1.21);
 }
 
 // A componentwise blend cannot cross an exact reversal. With a turn ease below
@@ -348,6 +349,9 @@ export function steerActivityVelocity(fish, target, {
   motionScale = 1,
   behaviorBlend = 1,
   evasion = null,
+  traits = traitsFromSeed(fish.seed, fish.history),
+  activity = fish.activity?.current,
+  passing = 0,
 } = {}) {
   const delta = clamp(Number.isFinite(realDelta) ? realDelta : 0, 0, 0.25);
   const profile = target?.choreography ?? DEFAULT_CHOREOGRAPHY;
@@ -357,7 +361,7 @@ export function steerActivityVelocity(fish, target, {
   const distance = Math.hypot(dx, dy);
   const direction = safeNormalize(dx, dy, fallbackX, 0);
   const locomotionPace = locomotionPaceForFish(fish);
-  const paceInfluence = target?.playfulChase || evasion ? 0.45 : 1;
+  const paceInfluence = target?.playfulChase || evasion ? 0.45 : target?.plantTarget ? 0.7 : 1;
   const effectivePace = 1 + (locomotionPace - 1) * paceInfluence;
   const requestedSpeed = Math.max(0, Number.isFinite(target?.speed) ? target.speed : 0.3)
     * motionScale
@@ -376,6 +380,13 @@ export function steerActivityVelocity(fish, target, {
   if (velocityMatch > 0 && Number.isFinite(target?.velocityX) && Number.isFinite(target?.velocityY)) {
     desiredVx += target.velocityX * velocityMatch;
     desiredVy += target.velocityY * velocityMatch;
+  }
+
+  const travel = !evasion && !target?.glassVisit && !target?.playfulChase
+    && (activity === "cruise" || activity === "open-water-wander");
+  if (travel || (!evasion && target?.bubbleTarget && target.choreographyPhase === "pursue")) {
+    desiredVy += passing * correctionSpeed;
+    desiredVx *= 1 - Math.abs(passing) * 0.44;
   }
 
   const chasePhaseName = target?.playfulChase ? target?.choreographyPhase : null;
@@ -408,7 +419,6 @@ export function steerActivityVelocity(fish, target, {
       ? fish.activity.ageRealSeconds
       : 0);
     const age = priorAge + delta;
-    const traits = traitsFromSeed(fish.seed, fish.history);
     const agility = chaseBodyAgility(fish);
 
     if (chasePhaseName === CHASE_ARC_PHASES.escape) {
@@ -513,8 +523,17 @@ export function steerActivityVelocity(fish, target, {
       turnTarget.y,
     );
   const blendResponse = accelerationResponse * (0.72 + clamp(behaviorBlend, 0, 1) * 0.28);
-  const accelerationEase = 1 - Math.exp(-delta * blendResponse);
-  let speed = currentSpeed + (desiredSpeed - currentSpeed) * accelerationEase;
+  const stroke = swimStroke(fish, traits, {
+    travel,
+    demand: desiredSpeed,
+    speed: currentSpeed,
+    headingChange: 1 - currentDirection.x * desiredDirection.x - currentDirection.y * desiredDirection.y,
+    lift: desiredVy - fish.vy,
+    delta,
+    motionScale,
+  });
+  const accelerationEase = 1 - Math.exp(-delta * (stroke.response ?? blendResponse));
+  let speed = currentSpeed + (stroke.command - currentSpeed) * accelerationEase;
   // The startle bolt is intentionally a one-beat exception to ordinary
   // acceleration smoothing. Its window can close as soon as the evader opens
   // enough space to leave the panic/recognition range; if the floor only shaped
@@ -529,6 +548,7 @@ export function steerActivityVelocity(fish, target, {
   speed = clamp(speed, minimumSpeed, maximumSpeed);
 
   return {
+    swim: stroke.swim,
     vx: steeredDirection.x * speed,
     vy: steeredDirection.y * speed,
     desiredVx,

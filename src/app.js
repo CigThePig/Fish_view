@@ -3,7 +3,7 @@ import { CanvasSceneRenderer } from "./render/canvas-renderer.js";
 import { render } from "./render/render.js";
 import { clearPersistedState, loadPersistedState, savePersistedState } from "./platform/storage.js";
 import { VisibilityClock } from "./platform/visibility-clock.js";
-import { historyDiagnostics } from "./sim/aquarium-history.js";
+import { advanceAquariumHistory, historyDiagnostics } from "./sim/aquarium-history.js";
 import { DEFAULT_SEED } from "./sim/config.js";
 import { MAX_HOLD_SECONDS } from "./sim/interaction-events.js";
 import { topAffinities } from "./sim/fish-personality.js";
@@ -32,14 +32,25 @@ const now = new Date();
 const visibilityClock = new VisibilityClock();
 if (document.visibilityState === "hidden") visibilityClock.pause(now.getTime());
 
-let state = loadPersistedState(createAquariumState({ seed, wallClockHours: wallClockHours(now) }));
+// A shareable, disposable daylight tank. Previewing a full cast must never
+// load, overwrite or clear the viewer's own growing aquarium.
+const preview = query.get("preview") === "mature";
+function previewState() {
+  const fresh = createAquariumState({ seed: requestedSeed ? seed : 83, wallClockHours: 12 });
+  // Let the arrivals disperse from the edges, matching capture:motion.
+  let aquarium = advanceAquariumHistory(fresh, 395);
+  for (let frame = 0; frame < 350; frame += 1) aquarium = tick(aquarium, TICK_INTERVAL);
+  return aquarium;
+}
+let state = preview ? previewState()
+  : loadPersistedState(createAquariumState({ seed, wallClockHours: wallClockHours(now) }));
 const canvas = document.querySelector("#aquarium-canvas");
 const renderer = new CanvasSceneRenderer(canvas);
 const debugPanel = document.querySelector("#debug-panel");
 const gesture = new DeveloperGesture();
 
 let lastFrameTime = performance.now();
-let accumulator = TICK_INTERVAL;
+let accumulator = 0;
 let sampleStartedAt = lastFrameTime;
 let sampledFrames = 0;
 let sampledDamage = 0;
@@ -174,16 +185,20 @@ function frame(timestamp) {
   }
   const elapsed = Math.min((timestamp - lastFrameTime) / 1000, 0.25);
   lastFrameTime = timestamp;
-  accumulator += elapsed;
-  if (accumulator >= TICK_INTERVAL) {
-    const delta = Math.min(accumulator, 0.25);
+  // Keep the same 100 ms motor steps as the recorder, including on
+  // 60/90/120 Hz displays. Carry the fraction forward. The elapsed cap
+  // permits at most three steps after a stall, with a single repaint.
+  accumulator += Math.max(0, elapsed);
+  const steps = Math.floor((accumulator + 1e-9) / TICK_INTERVAL);
+  for (let step = 0; step < steps; step += 1) {
+    accumulator -= TICK_INTERVAL;
     // A finger on the glass is told to the aquarium once per tick, before the
     // tick, so the contact the fish read is the one that is there now - where
     // it is and how long it has been down. What that amounts to (a presence, a
     // drag, a swipe) is the simulation's judgement. The clock lives here
     // because a simulation may not have one.
     if (contact) {
-      const heldSeconds = (timestamp - contact.time) / 1000;
+      const heldSeconds = Math.max(0, (timestamp - contact.time) / 1000 - accumulator);
       // Past the longest hold the simulation will describe, stop confirming it.
       // A pointer event can go missing - a lost `pointerup`, a contact the
       // browser stopped telling us about - and a contact nothing ever clears
@@ -192,10 +207,9 @@ function frame(timestamp) {
       if (heldSeconds > MAX_HOLD_SECONDS) endContact();
       else state = applyContact(state, contact.x, contact.y, heldSeconds);
     }
-    state = tick(state, delta);
-    accumulator = 0;
-    drawVisible();
+    state = tick(state, TICK_INTERVAL);
   }
+  if (steps > 0) drawVisible();
   updateMetrics(timestamp);
   requestAnimationFrame(frame);
 }
@@ -385,6 +399,7 @@ document.querySelector("#fullscreen-toggle").addEventListener("click", async () 
 });
 
 function saveAquarium() {
+  if (preview) return;
   const savedAtMs = visibilityClock.saveTimestamp(Date.now());
   savePersistedState(state, savedAtMs);
 }
@@ -409,8 +424,8 @@ document.addEventListener("visibilitychange", () => {
 globalThis.addEventListener("pagehide", saveAquarium);
 
 document.querySelector("#reset-simulation").addEventListener("click", () => {
-  clearPersistedState(state);
-  state = createAquariumState({ seed, wallClockHours: wallClockHours() });
+  if (!preview) clearPersistedState(state);
+  state = preview ? previewState() : createAquariumState({ seed, wallClockHours: wallClockHours() });
   syncControls();
   renderer.reset();
   previousPlantSignatures.clear();

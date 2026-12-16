@@ -1,3 +1,5 @@
+import { passingBias } from "./swim.js";
+import { scatteredDepth } from "./depth.js";
 import { schoolJourney } from './living-world.js';
 import {
   DRIVE_MAXIMUM,
@@ -37,11 +39,13 @@ import {
 } from "./glass-visits.js";
 import {
   MAX_FISH_PITCH_DEGREES,
+  individualVisualDepth,
   forageEligible,
   fishMouthPosition,
   fishSubstrateY,
   substrateGrazeY,
-  substrateSafeY,
+  swimmingFloor,
+  turnPose,
   surfaceSafeY,
 } from "./fish-motion.js";
 import { affinitiesFromSeed, updateSocialMemories } from "./fish-personality.js";
@@ -136,7 +140,7 @@ function reconcileSchool(state) {
   return school;
 }
 
-function tickSchool(state, realDelta, motionScale) {
+function tickSchool(state, realDelta, motionScale, space) {
   const source = reconcileSchool(state);
   const top = WATERLINE_ROWS + 0.65;
   const bottom = state.rows - SUBSTRATE_ROWS - 0.65;
@@ -211,6 +215,21 @@ function tickSchool(state, realDelta, motionScale) {
     ax += clamp((journey.x - fish.x) * 0.075, -0.75, 0.75) + journey.vx * 0.22;
     ay += clamp((journey.y - fish.y) * 0.12, -0.55, 0.55) + journey.vy * 0.22;
 
+    // A shoal parts around a larger neighbour in its own depth plane.
+    // Offset the line of travel, so the two halves join again in its wake.
+    const seed = state.seed ^ Math.imul(index + 1, 0x9e3779b1);
+    const depth = scatteredDepth(seed, 1900, state.elapsedRealSeconds);
+    for (const other of space) {
+      const dx = fish.x + fish.vx * 0.85 - other.x;
+      if (Math.abs(dx) > other.radius + 2 || other.radius < 1.5) continue;
+      const dy = fish.y - other.y;
+      const gap = (dx / (other.radius + 2)) ** 2 + (dy / 2.8) ** 2;
+      const plane = Math.abs(depth - other.depth);
+      if (gap < 1 && plane < 0.26) {
+        ay += (Math.sign(dy) || (index % 2 ? -1 : 1)) * (1 - gap) * (1 - plane / 0.26) * 1.45;
+      }
+    }
+
     const edge = 3.2;
     if (fish.x < edge) ax += (edge - fish.x) * state.settings.boundary;
     if (fish.x > state.cols - edge) ax -= (fish.x - (state.cols - edge)) * state.settings.boundary;
@@ -239,11 +258,12 @@ function tickSchool(state, realDelta, motionScale) {
       ay += flow.y * SCHOOL_FLOW_RESPONSE * VERTICAL_FLOW_SHARE;
     }
 
+    const ceiling = maxSpeed * sampleRange(seed, 1803, 0.73, 1);
     const velocity = limitVelocity(
       fish.vx + ax * realDelta,
       fish.vy + ay * realDelta,
-      minimumSpeed,
-      maxSpeed,
+      Math.min(minimumSpeed, ceiling),
+      ceiling,
       fish.vx < 0 ? -1 : 1,
     );
     let x = fish.x + velocity.vx * realDelta;
@@ -412,7 +432,7 @@ function tickVisualPose(fish, nextVx, nextVy, realDelta, postureBias = 0, choreo
   return { facing, targetFacing, turnProgress, pitch, targetPitch };
 }
 
-function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta, motionScale) {
+function tickIndividual(fish, index, state, school, bubbles, space, realDelta, simDelta, motionScale) {
   const traits = traitsFromSeed(fish.seed, fish.history);
   const affinities = affinitiesFromSeed(fish.seed);
   // See MAX_DRIVE_HOURS_PER_REAL_SECOND: appetite may not outrun the swimming
@@ -497,7 +517,11 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
     motionScale,
     behaviorBlend: behavior.blend,
     evasion,
+    traits,
+    activity: activityFrame.activity.current,
+    passing: passingBias(fish, index, space, traits),
   });
+  const { swim } = steered;
   let { vx, vy } = steered;
 
   const halfWidth = fishSpriteWidth(fish) / 2;
@@ -520,16 +544,9 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
   // envelope: the envelope keeps a fish crossing open water clear of terrain,
   // and applying it to feeding is what held one a row above its own debris.
   const grazing = Boolean(target.forageGrazing);
-  const terrainMaximumY = grazing
+  const maximumY = grazing
     ? substrateGrazeY(posedFish, state, x, index)
-    : substrateSafeY(posedFish, state, x);
-  // The permanent mid-water cast keeps the same clearance-adjusted
-  // swimming envelope it had before terrain-aware foraging. Applying the
-  // 68% ceiling to the raw water column lets large/pitched fish drift
-  // visibly deeper because their body clearance is ignored.
-  const protectedMaximumY = WATERLINE_ROWS
-    + Math.max(0, terrainMaximumY - WATERLINE_ROWS) * 0.68;
-  const maximumY = index < 3 ? Math.min(terrainMaximumY, protectedMaximumY) : terrainMaximumY;
+    : swimmingFloor(posedFish, state, x, index);
 
   if (swimmingFish.y < minimumY || swimmingFish.y > maximumY) {
     // Bounds can move over a fish when it grows, turns near the sand, or stops
@@ -569,6 +586,13 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
     activity = { ...activity, contactX: mouth.x, contactY: fishSubstrateY(fish, state, mouth.x, index) };
   }
 
+  // A first-order lag on the signed projection lets the tail swing through
+  // a reversal even when the fish changes its mind partway through a turn.
+  const pose = turnPose({ visual: finalVisual });
+  const projected = pose.facing * pose.widthScale;
+  const previous = fish.swim?.tailHeading ?? fish.visual?.facing ?? pose.facing;
+  swim.tailHeading = previous + (projected - previous) * (1 - Math.exp(-realDelta * (5 + traits.activity * 3)));
+
   const history = {
     ...fish.history,
     socialMemory: (fish.history.socialMemory ?? []).map((entry) => ({ ...entry })),
@@ -594,6 +618,7 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
     // Transient, one per fish, never serialised.
     attention,
     visual: finalVisual,
+    swim,
   };
 }
 
@@ -629,14 +654,20 @@ export function tick(state, dt) {
     timeOfDayHours,
     ...events,
   };
-  const school = tickSchool(context, realDelta, motionScale);
+  // Read a single snapshot, never the already-moved half of the cast.
+  const space = context.individuals.map((fish, index) => ({
+    x: fish.x, y: fish.y, vx: fish.vx,
+    radius: fishSpriteWidth(fish) / 2,
+    depth: individualVisualDepth(fish, index, context),
+  }));
+  const school = tickSchool(context, realDelta, motionScale, space);
   // One tank-wide relationship opportunity decides whether a familiar fish
   // initiates a quiet glass visit. The visit then rides as a steering overlay;
   // normal biological activity and direct touch attention remain authoritative.
   const activityContext = prepareVoluntaryGlassVisits({ ...context, school });
   const bubbles = createBubbleWorldRecords(activityContext);
   const movedIndividuals = activityContext.individuals.map((fish, index) =>
-    tickIndividual(fish, index, activityContext, school, bubbles, realDelta, simDelta, motionScale),
+    tickIndividual(fish, index, activityContext, school, bubbles, space, realDelta, simDelta, motionScale),
   );
   const individuals = updateSocialMemories(movedIndividuals, realDelta)
     .map((fish, index) => tickFishExhale(fish, index, context, realDelta));

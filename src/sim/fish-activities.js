@@ -30,6 +30,7 @@ import {
   forageEligible,
   substrateGrazeY,
   substrateSafeY,
+  swimmingFloor,
   surfaceSafeY,
 } from "./fish-motion.js";
 import {
@@ -396,7 +397,7 @@ export function plantTargetPosition(fish, plant, state, {
   const halfWidth = spriteHalfWidth(fish);
   const x = clamp(plant.x + side * sideDistance, halfWidth, state.cols - halfWidth);
   const top = surfaceSafeY(fish, state, x);
-  const bottom = substrateSafeY(fish, state, x);
+  const bottom = swimmingFloor(fish, state, x);
   const rawY = plantGroundY(state, plant) - height * plantDepthScale(plant) * fraction;
   return {
     x,
@@ -493,7 +494,8 @@ function selectBubbleTarget(fish, state, traits, affinities, bubbles) {
     const crowding = (state.individuals ?? []).filter((other) => (
       other.seed !== fish.seed
       && other.activity?.current === ACTIVITIES.bubbleInvestigate
-      && other.activity?.targetId === bubble.id
+      && (other.activity.targetId === bubble.id
+        || Math.abs((other.activity.targetX ?? other.x) - bubble.worldX) < 5)
     )).length;
     const socialProof = (1 - traits.boldness)
       * Math.min(2, nearbyFishCount(state, bubble.worldX, bubble.worldY, 2.8, fish.seed)) * 0.09;
@@ -502,7 +504,8 @@ function selectBubbleTarget(fish, state, traits, affinities, bubbles) {
       + socialProof
       + (bubble.kind === "touch" ? RELEASED_BUBBLE_INTEREST : 0)
       - distance / radius * 0.46
-      - crowding * 0.17;
+      // Another bubble in the same column occupies the same swimming space.
+      - crowding * (0.72 + (1 - traits.sociability) * 0.64);
     if (!best || score > best.score || (score === best.score && bubble.id < best.bubble.id)) {
       best = { bubble, score };
     }
@@ -596,10 +599,7 @@ function waypointFor(fish, index, state, traits, affinities, purpose) {
   const halfWidth = spriteHalfWidth(fish);
   const x = sampleRange(waypointSeed, salt + 2, halfWidth, state.cols - halfWidth);
   const top = surfaceSafeY(fish, state, x);
-  const substrateBottom = substrateSafeY(fish, state, x);
-  const protectedBottom = WATERLINE_ROWS
-    + Math.max(0, substrateBottom - WATERLINE_ROWS) * 0.68;
-  const bottom = index < 3 ? Math.min(substrateBottom, protectedBottom) : substrateBottom;
+  const bottom = swimmingFloor(fish, state, x, index);
   if (purpose === "surface") return { x, y: top };
   const randomDepth = sample01(waypointSeed, salt + 3);
   const range = 0.38 + affinities.wander * 0.62;
@@ -712,16 +712,22 @@ function activityChoices(fish, index, state, {
       // a companion that is physically inside the authored recognition range.
       const chaseRecognitionRadius = sceneTuning(state, ACTIVITIES.playfulChase).recognitionRadiusRows;
       const firstMeeting = companion.distance < 4.5 && companion.compatibility > 0.65;
+      // A compatible fish slipping across the nose can start a game
+      // outside the normal play window. A quiet neighbour cannot.
+      const other = companion.fish;
+      const crossing = companion.distance < 4.8 && companion.compatibility > 0.52
+        && (other.x - fish.x) * fish.vx > 0
+        && Math.hypot(other.vx - fish.vx, other.vy - fish.vy) > 0.55;
       const availableForPlay = companion.fish.behavior?.current !== 'rest'
         && companion.fish.behavior?.current !== 'forage';
       if (fish.activity?.current !== ACTIVITIES.playfulChase
         && availableForPlay && companion.distance <= chaseRecognitionRadius
-        && daylight && playWindow < 0.22 && fish.drives.energy > 0.4
+        && daylight && (crossing || playWindow < 0.22) && fish.drives.energy > 0.4
         && traits.activity > 0.38 && traits.sociability > 0.34
         && (companion.familiarity >= 0.018 || firstMeeting)) {
         choices.push(choice(
           ACTIVITIES.playfulChase,
-          0.5 + traits.activity * 0.36 + traits.sociability * 0.2 + companion.familiarity * 0.24
+          0.5 + (crossing ? 0.14 : 0) + traits.activity * 0.36 + traits.sociability * 0.2 + companion.familiarity * 0.24
             + continuity(ACTIVITIES.playfulChase) + jitter(ACTIVITIES.playfulChase),
           { targetType: "fish", targetId: companion.fish.seed },
         ));
@@ -748,9 +754,7 @@ function activityChoices(fish, index, state, {
     const tuft = livingWorldRecords(state).filter((r) => r.kind === 'tuft'
       && r.visibility > 0.8 && Math.hypot(r.x - fish.x, r.y - fish.y) < 8
       && r.y >= surfaceSafeY(fish, state, r.x)
-      && r.y <= (index < 3 ? WATERLINE_ROWS
-        + (substrateSafeY(fish, state, r.x) - WATERLINE_ROWS) * 0.68
-        : substrateSafeY(fish, state, r.x)))
+      && r.y <= swimmingFloor(fish, state, r.x, index))
       .sort((a, b) => Math.hypot(a.x - fish.x, a.y - fish.y) - Math.hypot(b.x - fish.x, b.y - fish.y))[0];
     if (tuft) choices.push(choice(ACTIVITIES.driftingInspect,
       0.86 + traits.curiosity * 0.38 + jitter(ACTIVITIES.driftingInspect),
@@ -793,7 +797,10 @@ function activityChoices(fish, index, state, {
         ACTIVITIES.bubbleInvestigate,
         0.22 + affinities.bubble * 0.82 + traits.curiosity * 0.18 + bubble.score * 0.3
           + continuity(ACTIVITIES.bubbleInvestigate) + jitter(ACTIVITIES.bubbleInvestigate),
-        { targetType: "bubble", targetId: bubble.bubble.id },
+        {
+          targetType: "bubble", targetId: bubble.bubble.id,
+          targetX: bubble.bubble.worldX, targetY: bubble.bubble.worldY,
+        },
       ));
     }
 
@@ -814,7 +821,11 @@ function activityChoices(fish, index, state, {
       // toward water that is no longer broken is a fish answering nothing.
       const broken = consequenceIsVisible(nearestBreak) ? nearestBreak : null;
       const reach = broken ? consequenceReach(state, fish, "surface-break") : 0;
-      if (cycle <= window || broken) {
+      // A surface-loving swimmer can notice the meniscus as it passes
+      // underneath, even outside its usual excursion window.
+      const overhead = clamp(1 - (fish.y - surfaceSafeY(fish, state, fish.x)) / 6, 0, 1);
+      const passing = overhead * affinities.surface;
+      if (cycle <= window || broken || passing > 0.19) {
         const suggested = broken
           ? { x: broken.x }
           : waypointFor(fish, index, state, traits, affinities, "surface");
@@ -826,7 +837,7 @@ function activityChoices(fish, index, state, {
         choices.push(choice(
           ACTIVITIES.surfaceInvestigate,
           0.24 + affinities.surface * 0.86 + traits.curiosity * 0.18
-            + reach * SURFACE_BREAK_INTEREST
+            + passing * 0.88 + reach * SURFACE_BREAK_INTEREST
             + continuity(ACTIVITIES.surfaceInvestigate) + jitter(ACTIVITIES.surfaceInvestigate),
           { targetType: "surface", targetX: point.x, targetY: point.y },
         ));
@@ -923,7 +934,7 @@ function boundedPlantPoint(fish, state, x, y) {
   const halfWidth = spriteHalfWidth(fish);
   const boundedX = clamp(x, halfWidth, state.cols - halfWidth);
   const top = surfaceSafeY(fish, state, boundedX);
-  const bottom = substrateSafeY(fish, state, boundedX);
+  const bottom = swimmingFloor(fish, state, boundedX);
   return {
     x: boundedX,
     y: clamp(y, Math.min(top, bottom), Math.max(top, bottom)),
@@ -1248,8 +1259,7 @@ export function resolveActivityTarget(fish, index, state, activity, {
     const standoff = fishSpriteWidth(fish) / 2 + 0.55;
     const inspecting = Math.hypot(tuft.x - fish.x, tuft.y - fish.y) < standoff + 1.1;
     const top = surfaceSafeY(fish, state, tuft.x);
-    const floor = substrateSafeY(fish, state, tuft.x);
-    const bottom = index < 3 ? WATERLINE_ROWS + (floor - WATERLINE_ROWS) * 0.68 : floor;
+    const bottom = swimmingFloor(fish, state, tuft.x, index);
     if (tuft.y < top || tuft.y > bottom) return null;
     return choreographed(state, activity.current, {
       x: clamp(tuft.x + side * standoff, spriteHalfWidth(fish), state.cols - spriteHalfWidth(fish)),
@@ -1288,11 +1298,16 @@ export function resolveActivityTarget(fish, index, state, activity, {
     // reads as hovering at the glass rather than as parked against it.
     const arrived = hold === HOLD_PHASES.inspect || hold === HOLD_PHASES.linger;
     const bob = arrived
-      ? Math.sin(state.elapsedRealSeconds * 1.7 + sampleRange(fish.seed, 8815, 0, TAU)) * 0.22
+      ? Math.sin(state.elapsedRealSeconds * (1.1 + traits.activity) + sampleRange(fish.seed, 8815, 0, TAU)) * 0.22
+      : 0;
+    // A curious fish comes in for a closer look, then gives a little ground.
+    // The measured distance still owns arrival and release.
+    const peek = hold === HOLD_PHASES.inspect
+      ? Math.sin(Math.min(1, (attention.nearSeconds ?? 0) / 2.4) * Math.PI) * traits.curiosity
       : 0;
     const lingering = hold === HOLD_PHASES.linger;
     return choreographed(state, activity.current, {
-      x: point.x + away.x * (standoff + (lingering ? 0.55 : 0)),
+      x: point.x + away.x * (standoff + (lingering ? 0.55 : 0) - peek * 0.36),
       y: point.y + away.y * standoff + bob,
       // Approaching a presence that is not going anywhere is unhurried; a tap
       // has to be caught before it fades, a finger does not.
@@ -1301,7 +1316,7 @@ export function resolveActivityTarget(fish, index, state, activity, {
         : (0.56 + affinities.glass * 0.25) * (attention?.held ? 0.86 : 1),
       // Nose toward the glass while inspecting. It is the only posture a
       // hovering fish has left to answer with.
-      postureBias: arrived ? clamp((point.y - fish.y) * 2.6, -6, 6) : 0,
+      postureBias: arrived ? clamp((point.y - fish.y) * 2.6 - peek * 6, -9, 6) : 0,
       touchReact: true,
       holdPhase: hold,
       choreographyPhase: arrived
@@ -1434,15 +1449,18 @@ export function resolveActivityTarget(fish, index, state, activity, {
       }, "bubble-investigate:pop");
     }
 
-    const distance = Math.hypot(bubble.worldX - fish.x, bubble.worldY - fish.y);
+    // Bring the nose to the stream instead of centring the whole fish on
+    // it. Keep the chosen bank when a bubble wobbles past the fish.
+    const side = Math.sign(fish.x - (activity.targetX ?? bubble.worldX))
+      || (sample01(pairSeed, 8190) < 0.5 ? -1 : 1);
+    const stableSide = side * fishSpriteWidth(fish) * (0.55 - traits.boldness * 0.14);
+    const distance = Math.hypot(bubble.worldX + stableSide - fish.x, bubble.worldY - fish.y);
     const acquiring = activity.ageRealSeconds < 0.78;
     const inspecting = !acquiring && distance < 1.65;
     const phase = acquiring ? "acquire" : inspecting ? "inspect" : "pursue";
     const lookAhead = acquiring
       ? 0.34
       : inspecting ? 0.18 : tuning.lookAheadSeconds + affinities.bubble * 0.42;
-    const stableSide = (sample01(pairSeed, 8190) < 0.5 ? -1 : 1)
-      * sampleRange(pairSeed, 8191, 0.24, 0.52);
     const inspectClock = activity.ageRealSeconds * sampleRange(pairSeed, 8192, 1.65, 2.2)
       + sampleRange(pairSeed, 8193, 0, TAU);
     const curiousLunge = inspecting
@@ -1791,13 +1809,18 @@ export function resolveActivityTarget(fish, index, state, activity, {
   // Cruise stays a moving broad behavior, not a waypoint activity.
   const cruiseTuning = sceneTuning(state, ACTIVITIES.cruise);
   const top = surfaceSafeY(fish, state, fish.x);
-  const bottom = substrateSafeY(fish, state, fish.x);
+  const bottom = swimmingFloor(fish, state, fish.x, index);
   const preferredY = top + Math.max(0, bottom - top) * traits.preferredDepth;
+  // Look a few body lengths ahead. Commit to an inward arc before the
+  // glass, with a little more room for a cautious animal to come around.
+  const margin = fishSpriteWidth(fish) / 2 + 2.4 + (1 - traits.boldness) * 2;
+  const heading = fish.x < margin ? 1 : fish.x > state.cols - margin ? -1 : Math.sign(fish.vx) || 1;
+  const time = state.elapsedRealSeconds;
+  const meander = Math.sin(time * (0.19 + traits.curiosity * 0.17) + sampleRange(fish.seed, 23, 0, TAU));
+  const rise = Math.sin(time * 0.61 + sampleRange(fish.seed, 24, 0, TAU));
   return choreographed(state, ACTIVITIES.cruise, {
-    x: fish.vx < 0 ? 0 : state.cols,
-    y: preferredY
-      + Math.sin(state.elapsedRealSeconds / 33 + sampleRange(fish.seed, 23, 0, TAU))
-        * cruiseTuning.depthWaveRows,
+    x: fish.x + heading * (6 + traits.boldness * 5),
+    y: clamp(preferredY + (meander + rise * 0.48) * cruiseTuning.depthWaveRows, top, bottom),
     speed: cruiseTuning.speedBase + traits.activity * cruiseTuning.speedActivity,
     postureBias: 0,
     choreographyPhase: "cruise",

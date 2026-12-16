@@ -77,11 +77,27 @@ GitHub Pages stages the same application with `tools/build-pages.mjs`. The build
 
 ## Simulation and artwork
 
-The aquarium retains seeded personalities, learned familiarity, deliberate fish activities, size-aware feeding, fish growth, fortnightly arrivals, plant propagation, depth, snails, shrimp, drifting tufts and night lighting. Simulation changes are deliberately outside this architecture migration.
+The aquarium retains seeded personalities, learned familiarity, deliberate fish activities, size-aware feeding, fish growth, fortnightly arrivals, plant propagation, depth, snails, shrimp, drifting tufts and night lighting.
 
 The renderer composes native pixel artwork and uses dirty rectangles at the existing 10 Hz simulation cadence. Viewport fitting adds no per-frame layout reads or resize observer. Touch and gesture mapping read bounds only during input.
 
 See [living habitat](docs/living-aquarium.md), [habitat depth](docs/habitat-depth.md), and [bubbles](docs/living-bubbles.md) for subsystem descriptions. The [retired prototype notes](docs/history/prototype-notes.md), [original brief](docs/phase-0-brief.md) and dated audits are historical evidence, not active orientation requirements.
+
+## Living motion
+
+A fish pushes with a short bout of tail strokes and coasts until it needs another. The same phase and effort shape the body and drive acceleration. The head leads a turn and the tail follows, even if the fish changes its mind. Neighbours share a snapshot of the water at the start of a tick, so each can give way before a close pass.
+
+Open `index.html?preview=mature` on the local server for a disposable daylight aquarium. It skips loading and saving, including on reset. The regular address still grows a persistent aquarium from a hatchling.
+
+The [stroke study](docs/motion/Stroke-Study.mp4) shows the original, an early continuous-thrust experiment and the integrated swimmer from top to bottom. To record with the production renderer, install the project dependencies and put FFmpeg with libx264 on PATH.
+
+```sh
+npm run capture:motion -- --output=.audit-output/tank.mp4
+git worktree add --detach ../fish-before 3379019897db7b83e51a4f9d292000acf97f48c0
+npm run capture:motion -- --source=../fish-before --output=.audit-output/before.mp4
+```
+
+Each run defaults to numeric seed 83, day 395 at noon, 35 seconds of warm-up and 40 seconds of unforced motion at 800 × 480 and 10 fps. Choose a fresh output path per run. Try `--day=0` for the hatchling, `--mode=solo --day=0 --warmup=0 --seconds=15` for the isolated adult or `--mode=press` for a hold and drag. Run `node tools/capture-motion.mjs --trace` to send one JSON record per frame to stdout for comparison after viewing.
 
 ## License
 

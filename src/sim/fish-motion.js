@@ -5,6 +5,7 @@ import {
   CELL_WIDTH,
   INDIVIDUAL_VISUAL_SCALE_MAX,
   DISPLAY,
+  WATERLINE_ROWS,
   PITCH_CLEARANCE_FRACTION,
 } from "./config.js";
 import { groundY } from "./habitat-depth.js";
@@ -184,6 +185,16 @@ export function forageEligible(index) {
   // invariant without letting a fish claim to eat from several rows above the
   // substrate.
   return index >= 3;
+}
+
+// Goals and integration must agree on the reachable water. Otherwise
+// mid-water fish can spend an entire visit pushing against an invisible floor.
+export function swimmingFloor(fish, state, x, index = state.individuals?.findIndex(
+  (other) => other.seed === fish.seed,
+)) {
+  const floor = substrateSafeY(fish, state, x);
+  if (!(index >= 0 && index < 3)) return floor;
+  return Math.min(floor, WATERLINE_ROWS + Math.max(0, floor - WATERLINE_ROWS) * 0.68);
 }
 
 export function substrateSafeY(fish, state, worldX = fish.x) {
