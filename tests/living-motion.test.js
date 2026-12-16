@@ -97,3 +97,24 @@ test("motor memory stays bounded and continuous across real intent changes, then
   assert.ok(serializePersistentState(state).individuals.every((fish) => !("swim" in fish)));
   assert.ok(advanceOffline(state, 3600).individuals.every((fish) => !("swim" in fish)));
 });
+
+test("adults following a shoal can gather without merging into one prolonged silhouette", () => {
+  let state = stocked(createAquariumState({ seed: 147, wallClockHours: 12 }), 395);
+  // Start at the same point as the second, unforced 80-second recording.
+  for (let frame = 0; frame < 1200; frame++) state = tick(state, 0.1);
+  let following = 0;
+  let stacked = 0;
+  for (let frame = 0; frame < 800; frame++) {
+    state = tick(state, 0.1);
+    for (const fish of state.individuals) {
+      if (fish.activity.current !== "school-follow") continue;
+      following++;
+      // A close centre-to-centre encounter is fine. Guard sustained crowding
+      // without imposing a specific formation, order, path or target member.
+      if (state.individuals.some((other) => other !== fish
+        && ((fish.x - other.x) / 3) ** 2 + ((fish.y - other.y) / 1.325) ** 2 < 1)) stacked++;
+    }
+  }
+  assert.ok(following > 1600, "the school should still draw a group of followers");
+  assert.ok(stacked < following * 0.18, `${stacked} crowded samples out of ${following}`);
+});

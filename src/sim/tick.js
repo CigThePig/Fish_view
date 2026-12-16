@@ -1,4 +1,4 @@
-import { passingBias } from "./swim.js";
+import { passingBias, schoolSpacing } from "./swim.js";
 import { scatteredDepth } from "./depth.js";
 import { schoolJourney } from './living-world.js';
 import {
@@ -519,7 +519,9 @@ function tickIndividual(fish, index, state, school, bubbles, space, realDelta, s
     evasion,
     traits,
     activity: activityFrame.activity.current,
-    passing: passingBias(fish, index, space, traits),
+    passing: target.schoolTarget ? 0 : passingBias(fish, index, space, traits),
+    spacing: target.schoolTarget && !evasion && !target.glassVisit
+      ? schoolSpacing(fish, index, space, traits) : null,
   });
   const { swim } = steered;
   let { vx, vy } = steered;

@@ -70,3 +70,28 @@ export function passingBias(fish, index, space, traits) {
   }
   return bias * (1.04 - traits.boldness * 0.45);
 }
+
+// Followers can aim at the same shoal member for many seconds. Make room
+// around the swimmer's own body, independent of which small fish it follows.
+// Scale the two axes separately for long bodies in the 12 × 24 character grid.
+export function schoolSpacing(fish, index, space, traits) {
+  const self = space[index];
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < space.length; i += 1) {
+    if (i === index) continue;
+    const other = space[i];
+    const dx = (fish.x - other.x) / (self.radius + other.radius + 2.6);
+    const dy = (fish.y - other.y) / 4.2;
+    const gap = dx * dx + dy * dy;
+    if (gap >= 1) continue;
+    // Allow passing silhouettes at different depths, but avoid resting
+    // right on top of another adult even when the two planes are distinct.
+    const weight = (1 - gap) * (1 - 0.48 * Math.abs(other.depth - self.depth));
+    const scale = weight / Math.sqrt(Math.max(0.01, gap));
+    x += dx * scale;
+    y += (gap < 0.001 ? (fish.seed < other.seed ? -0.1 : 0.1) : dy) * scale;
+  }
+  const gain = (1.9 - 0.44 * traits.sociability) / Math.max(1, Math.sqrt(x * x + y * y));
+  return { x: x * gain, y: y * gain };
+}

@@ -352,6 +352,7 @@ export function steerActivityVelocity(fish, target, {
   traits = traitsFromSeed(fish.seed, fish.history),
   activity = fish.activity?.current,
   passing = 0,
+  spacing = null,
 } = {}) {
   const delta = clamp(Number.isFinite(realDelta) ? realDelta : 0, 0, 0.25);
   const profile = target?.choreography ?? DEFAULT_CHOREOGRAPHY;
@@ -383,7 +384,11 @@ export function steerActivityVelocity(fish, target, {
   }
 
   const travel = !evasion && !target?.glassVisit && !target?.playfulChase
-    && (activity === "cruise" || activity === "open-water-wander");
+    && (activity === "cruise" || activity === "open-water-wander" || (target?.schoolTarget && distance > 5));
+  if (spacing) {
+    desiredVx += spacing.x * requestedSpeed;
+    desiredVy += spacing.y * requestedSpeed;
+  }
   if (travel || (!evasion && target?.bubbleTarget && target.choreographyPhase === "pursue")) {
     desiredVy += passing * correctionSpeed;
     desiredVx *= 1 - Math.abs(passing) * 0.44;
