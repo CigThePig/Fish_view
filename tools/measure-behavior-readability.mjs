@@ -50,6 +50,9 @@ function measure(scenario) {
   let pairSpacingTotal = 0;
   let pairSpacingSamples = 0;
   let minimumBubbleDistance = Number.POSITIVE_INFINITY;
+  let approachSpeed = 0;
+  let slowRun = 0;
+  let inspectionBrakingFrames = 0;
   let peckStarts = 0;
   let evasionFrames = 0;
   let damageTotal = 0;
@@ -100,6 +103,16 @@ function measure(scenario) {
     if (scenario.id === "bubble-investigate") {
       const bubble = createBubbleWorldRecords(state)
         .find((record) => record.id === fish.activity?.targetId);
+      // A peak/mean ratio rewards one fast frame anywhere in the loop,
+      // even a burst *after* losing the bubble. Require a sustained check
+      // in pace while still inspecting the approached bubble.
+      if (bubble && target?.choreographyPhase === "acquire") approachSpeed = Math.max(approachSpeed, speed);
+      if (bubble && target?.choreographyPhase === "inspect"
+        && minimumBubbleDistance < 3.5 && speed < approachSpeed * 0.75) {
+        inspectionBrakingFrames = Math.max(inspectionBrakingFrames, ++slowRun);
+      } else {
+        slowRun = 0;
+      }
       if (bubble) {
         minimumBubbleDistance = Math.min(
           minimumBubbleDistance,
@@ -131,6 +144,7 @@ function measure(scenario) {
     netVerticalDisplacement: lead.fish.y - startY,
     turnRateDegreesPerSecond: turnRadians * 180 / Math.PI / (frameCount * STEP_SECONDS),
     averagePairSpacing: finiteMean(pairSpacingTotal, pairSpacingSamples),
+    inspectionBrakingFrames,
     minimumBubbleDistance: Number.isFinite(minimumBubbleDistance) ? minimumBubbleDistance : null,
     peckStarts,
     evasionFrames,
@@ -174,8 +188,13 @@ for (const row of rows) {
 const failures = [];
 {
   const sample = Object.fromEntries(rows.map((row) => [row.activity, row]));
-  if (!(sample["bubble-investigate"].peakSpeed > sample.cruise.peakSpeed * 1.7)) {
-    failures.push(`landscape: bubble peak speed is not distinct from cruise`);
+  // A cruise can now have a brief, fast kick. Check the actual pursuit:
+  // close on a real bubble, climb, then slow for a look.
+  const bubble = sample["bubble-investigate"];
+  if (!(Number.isFinite(bubble.minimumBubbleDistance) && bubble.minimumBubbleDistance < 3.5
+    && bubble.verticalTravel > sample.cruise.verticalTravel * 1.6
+    && bubble.inspectionBrakingFrames >= 3)) {
+    failures.push("landscape: bubble pursuit lacks approach, vertical travel or braking");
   }
   if (!(sample["bubble-investigate"].peakAbsPitch > sample.cruise.peakAbsPitch + 15)) {
     failures.push(`landscape: bubble pitch is not distinct from cruise`);

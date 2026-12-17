@@ -61,8 +61,8 @@ test("production chase cannot rewind to engage after its escape opens the gap", 
   assert.equal(chaseSemanticPhase(1, 1.6, tuning), CHASE_ARC_PHASES.escape);
   assert.equal(
     chaseSemanticPhase(2.5, 6, tuning),
-    CHASE_ARC_PHASES.escape,
-    "widened gap restarted the opening instead of preserving the escape beat",
+    CHASE_ARC_PHASES.pursuit,
+    "widened gap restarted the opening instead of continuing the pursuit",
   );
-  assert.equal(chasePhase(2.5, 6, tuning), "break");
+  assert.equal(chasePhase(2.5, 6, tuning), "pursuit");
 });

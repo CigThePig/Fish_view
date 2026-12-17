@@ -38,8 +38,12 @@ function rectangleArea(rectangle) {
 function economicalMerge(left, right) {
   if (!rectanglesOverlap(left, right, 1)) return null;
   const merged = mergeRectangles(left, right);
-  const separateArea = rectangleArea(left) + rectangleArea(right);
-  return rectangleArea(merged) <= separateArea * 1.18 ? merged : null;
+  // Previously the shared pixels counted twice, letting a chain of
+  // overlapping fins, bubbles and wake marks consume a whole quadrant.
+  const overlapWidth = Math.max(0, left.width + right.width - merged.width);
+  const overlapHeight = Math.max(0, left.height + right.height - merged.height);
+  const union = rectangleArea(left) + rectangleArea(right) - overlapWidth * overlapHeight;
+  return rectangleArea(merged) <= union * 1.12 ? merged : null;
 }
 
 export function coalesceDamage(rectangles) {

@@ -139,13 +139,15 @@ export function addGlyphObject(builder, { id, layer, glyphs, padding = 1, fill =
 // apparent size still follows continuous distance. Two fish can therefore share
 // a layer while one is visibly nearer than the other. Their opaque bodies make
 // an ID-based tie-breaker incorrect: the farther fish can be painted last and
-// erase part of the nearer fish. scaleY is monotonic with the same continuous
-// depth value and is already snapped to a thousandth for damage tracking, so it
-// gives us a matching, effectively free within-lane occlusion key.
+// erase part of the nearer fish. Use the full body height scale. A
+// folded tail can be the first glyph on a turning fish.
 function individualOcclusionOrder(builder, object) {
   if (!object.id.startsWith("individual:") || object.glyphCount <= 0) return 0;
-  const firstGlyph = builder.glyphs[object.glyphStart];
-  return Math.round(firstGlyph.scaleY * 1000);
+  let scale = 0;
+  for (let i = object.glyphStart; i < object.glyphStart + object.glyphCount; i++) {
+    scale = Math.max(scale, builder.glyphs[i].scaleY);
+  }
+  return Math.round(scale * 1000);
 }
 
 export function finalizeScene(builder) {

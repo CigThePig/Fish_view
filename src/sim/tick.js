@@ -1,3 +1,5 @@
+import { passingBias, bodySpacing } from "./swim.js";
+import { scatteredDepth } from "./depth.js";
 import { schoolJourney } from './living-world.js';
 import {
   DRIVE_MAXIMUM,
@@ -12,6 +14,7 @@ import { advanceAquariumHistory } from "./aquarium-history.js";
 import { clamp, createSchoolFish, traitsFromSeed } from "./entities.js";
 import {
   chaseEvasionForFish,
+  choreographyFor,
   steerActivityVelocity,
 } from "./fish-choreography.js";
 import { fishSpriteWidth, speciesCanBottomFeed } from "./fish-growth.js";
@@ -37,11 +40,13 @@ import {
 } from "./glass-visits.js";
 import {
   MAX_FISH_PITCH_DEGREES,
+  individualVisualDepth,
   forageEligible,
   fishMouthPosition,
   fishSubstrateY,
   substrateGrazeY,
-  substrateSafeY,
+  swimmingFloor,
+  turnPose,
   surfaceSafeY,
 } from "./fish-motion.js";
 import { affinitiesFromSeed, updateSocialMemories } from "./fish-personality.js";
@@ -136,7 +141,7 @@ function reconcileSchool(state) {
   return school;
 }
 
-function tickSchool(state, realDelta, motionScale) {
+function tickSchool(state, realDelta, motionScale, space) {
   const source = reconcileSchool(state);
   const top = WATERLINE_ROWS + 0.65;
   const bottom = state.rows - SUBSTRATE_ROWS - 0.65;
@@ -211,6 +216,21 @@ function tickSchool(state, realDelta, motionScale) {
     ax += clamp((journey.x - fish.x) * 0.075, -0.75, 0.75) + journey.vx * 0.22;
     ay += clamp((journey.y - fish.y) * 0.12, -0.55, 0.55) + journey.vy * 0.22;
 
+    // A shoal parts around a larger neighbour in its own depth plane.
+    // Offset the line of travel, so the two halves join again in its wake.
+    const seed = state.seed ^ Math.imul(index + 1, 0x9e3779b1);
+    const depth = scatteredDepth(seed, 1900, state.elapsedRealSeconds);
+    for (const other of space) {
+      const dx = fish.x + fish.vx * 0.85 - other.x;
+      if (Math.abs(dx) > other.radius + 2 || other.radius < 1.5) continue;
+      const dy = fish.y - other.y;
+      const gap = (dx / (other.radius + 2)) ** 2 + (dy / 2.8) ** 2;
+      const plane = Math.abs(depth - other.depth);
+      if (gap < 1 && plane < 0.26) {
+        ay += (Math.sign(dy) || (index % 2 ? -1 : 1)) * (1 - gap) * (1 - plane / 0.26) * 1.45;
+      }
+    }
+
     const edge = 3.2;
     if (fish.x < edge) ax += (edge - fish.x) * state.settings.boundary;
     if (fish.x > state.cols - edge) ax -= (fish.x - (state.cols - edge)) * state.settings.boundary;
@@ -239,11 +259,12 @@ function tickSchool(state, realDelta, motionScale) {
       ay += flow.y * SCHOOL_FLOW_RESPONSE * VERTICAL_FLOW_SHARE;
     }
 
+    const ceiling = maxSpeed * sampleRange(seed, 1803, 0.73, 1);
     const velocity = limitVelocity(
       fish.vx + ax * realDelta,
       fish.vy + ay * realDelta,
-      minimumSpeed,
-      maxSpeed,
+      Math.min(minimumSpeed, ceiling),
+      ceiling,
       fish.vx < 0 ? -1 : 1,
     );
     let x = fish.x + velocity.vx * realDelta;
@@ -347,17 +368,19 @@ export function trajectoryPitchDegrees(vx, vy) {
   return Math.sign(vy) * clamp(normal + extra, 0, MAX_FISH_PITCH_DEGREES);
 }
 
-function tickVisualPose(fish, nextVx, nextVy, realDelta, postureBias = 0, choreography = null) {
+function tickVisualPose(fish, nextVx, nextVy, realDelta, target, traits) {
+  const { postureBias = 0, choreography = null, lookX } = target;
   const initialFacing = fish.vx < 0 ? -1 : 1;
   const source = fish.visual ?? {};
   let facing = source.facing === -1 ? -1 : source.facing === 1 ? 1 : initialFacing;
   let targetFacing = source.targetFacing === -1 ? -1 : source.targetFacing === 1 ? 1 : facing;
   let turnProgress = clamp(Number.isFinite(source.turnProgress) ? source.turnProgress : 1, 0, 1);
-  const desired = nextVx > FACING_THRESHOLD
-    ? 1
-    : nextVx < -FACING_THRESHOLD
-      ? -1
-      : targetFacing;
+  // A fish sculling a little backwards to hold station can keep
+  // watching the object of interest even while its velocity reverses.
+  const looking = Number.isFinite(lookX) && (target.backFin || Math.abs(nextVx) < 0.38);
+  const heading = looking ? lookX - fish.x : nextVx;
+  const desired = Math.abs(heading) > (looking ? 0.42 : FACING_THRESHOLD)
+    ? Math.sign(heading) : targetFacing;
 
   if (desired !== targetFacing) {
     if (turnProgress >= 1) {
@@ -373,8 +396,9 @@ function tickVisualPose(fish, nextVx, nextVy, realDelta, postureBias = 0, choreo
     }
   }
 
+  const style = 1.2 - 0.27 * traits.boldness - 0.13 * traits.activity;
   const turnDuration = clamp(
-    Number.isFinite(choreography?.turnDuration) ? choreography.turnDuration : 0.68,
+    (Number.isFinite(choreography?.turnDuration) ? choreography.turnDuration : 0.68) * style,
     0.2,
     1.5,
   );
@@ -412,7 +436,7 @@ function tickVisualPose(fish, nextVx, nextVy, realDelta, postureBias = 0, choreo
   return { facing, targetFacing, turnProgress, pitch, targetPitch };
 }
 
-function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta, motionScale) {
+function tickIndividual(fish, index, state, school, bubbles, space, realDelta, simDelta, motionScale) {
   const traits = traitsFromSeed(fish.seed, fish.history);
   const affinities = affinitiesFromSeed(fish.seed);
   // See MAX_DRIVE_HOURS_PER_REAL_SECOND: appetite may not outrun the swimming
@@ -449,7 +473,10 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
     behavior = { current: "cruise", previous: "forage", blend: 0, ageSeconds: 0, ageRealSeconds: 0 };
   }
   const candidate = selectBehavior({ ...fish, drives, behavior }, state, traits, allowForage);
-  const settled = behavior.ageSeconds >= MIN_BEHAVIOR_SIM_SECONDS
+  // Arrivals after a long absence share a zero clock. Give each its
+  // own persistence. Preserve the real-time minimum under fast biology.
+  const patience = 0.62 + (1 - traits.activity) * 0.55 + sampleRange(fish.seed, 8724, 0, 0.27);
+  const settled = behavior.ageSeconds >= MIN_BEHAVIOR_SIM_SECONDS * patience
     && behavior.ageRealSeconds >= MIN_BEHAVIOR_REAL_SECONDS
     && behavior.blend >= 1;
   if (candidate !== behavior.current && settled) {
@@ -486,7 +513,9 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
     ? { ...drives, hunger: clamp(drives.hunger - hungerRelief, DRIVE_MINIMUM, DRIVE_MAXIMUM) }
     : drives;
 
-  const evasion = chaseEvasionForFish(fishWithBehavior, state);
+  // In this tick a chaser still sees the old snapshot. Stop responding
+  // to its sprint as soon as the glass catches this swimmer's attention.
+  const evasion = attention || target.touchReact ? null : chaseEvasionForFish(fishWithBehavior, state);
   // Position stores the visible strike, but locomotion owns the undipped
   // trajectory. Carry the applied offset explicitly: re-deriving it from a new
   // phase/contact gate can erase it or apply the same plunge twice.
@@ -497,22 +526,35 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
     motionScale,
     behaviorBlend: behavior.blend,
     evasion,
+    traits,
+    activity: activityFrame.activity.current,
+    passing: target.schoolTarget ? 0 : passingBias(fish, index, space, traits),
+    spacing: !evasion && !target.glassVisit && !target.playfulChase && (target.bubbleTarget || target.schoolTarget
+      || ["drifting-inspect", "open-water-wander", "cruise"].includes(activityFrame.activity.current))
+      ? bodySpacing(fish, index, space, traits) : null,
   });
+  const { swim } = steered;
   let { vx, vy } = steered;
 
   const halfWidth = fishSpriteWidth(fish) / 2;
   let x = fish.x + vx * realDelta;
   let y = swimmingFish.y + vy * realDelta;
 
-  if (x < halfWidth) {
-    x = halfWidth;
-    vx = Math.abs(vx);
-  } else if (x > state.cols - halfWidth) {
-    x = state.cols - halfWidth;
-    vx = -Math.abs(vx);
+  const inset = clamp(fish.x, halfWidth, state.cols - halfWidth);
+  if (inset !== fish.x) {
+    // A fry resting near the glass can grow several sizes offline. Ease
+    // the larger body back into view without teleporting or reversing it.
+    const side = Math.sign(inset - fish.x);
+    const speed = Math.max(0.7, side * vx);
+    vx = side * Math.min(speed, Math.abs(inset - fish.x) / realDelta);
+    x = fish.x + vx * realDelta;
+  } else if (x < halfWidth || x > state.cols - halfWidth) {
+    x = clamp(x, halfWidth, state.cols - halfWidth);
+    vx = (x - fish.x) / realDelta;
   }
 
-  const visual = tickVisualPose(fish, vx, vy, realDelta, target.postureBias, target.choreography);
+  const poseTarget = evasion ? { choreography: choreographyFor(state, "playful-chase") } : target;
+  const visual = tickVisualPose(fish, vx, vy, realDelta, poseTarget, traits);
   const posedVy = vy;
   const posedFish = { ...fish, visual };
   const minimumY = surfaceSafeY(posedFish, state, x);
@@ -520,16 +562,9 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
   // envelope: the envelope keeps a fish crossing open water clear of terrain,
   // and applying it to feeding is what held one a row above its own debris.
   const grazing = Boolean(target.forageGrazing);
-  const terrainMaximumY = grazing
+  const maximumY = grazing
     ? substrateGrazeY(posedFish, state, x, index)
-    : substrateSafeY(posedFish, state, x);
-  // The permanent mid-water cast keeps the same clearance-adjusted
-  // swimming envelope it had before terrain-aware foraging. Applying the
-  // 68% ceiling to the raw water column lets large/pitched fish drift
-  // visibly deeper because their body clearance is ignored.
-  const protectedMaximumY = WATERLINE_ROWS
-    + Math.max(0, terrainMaximumY - WATERLINE_ROWS) * 0.68;
-  const maximumY = index < 3 ? Math.min(terrainMaximumY, protectedMaximumY) : terrainMaximumY;
+    : swimmingFloor(posedFish, state, x, index);
 
   if (swimmingFish.y < minimumY || swimmingFish.y > maximumY) {
     // Bounds can move over a fish when it grows, turns near the sand, or stops
@@ -546,12 +581,11 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
     y = distance <= 0.65 * realDelta ? destination
       : swimmingFish.y + direction * Math.min(distance, Math.abs(vy) * realDelta);
     vy = (y - swimmingFish.y) / realDelta;
-  } else if (y < minimumY) {
-    y = minimumY;
-    vy = target.surfaceInspect ? Math.max(0, vy) : Math.abs(vy);
-  } else if (y > maximumY) {
-    y = maximumY;
-    vy = behavior.current === "forage" ? Math.min(0, vy) : -Math.abs(vy);
+  } else if (y < minimumY || y > maximumY) {
+    // Slide along a boundary. Reversing the full vertical velocity on
+    // contact made a chasing fish bounce and pitch away before it moved.
+    y = clamp(y, minimumY, maximumY);
+    vy = (y - swimmingFish.y) / realDelta;
   }
 
   // A strike remains a fast, authored displacement. An interrupted strike
@@ -562,12 +596,19 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
   y += forageDip;
 
   const finalVisual = posedVy === vy ? visual
-    : tickVisualPose(fish, vx, vy, realDelta, target.postureBias, target.choreography);
+    : tickVisualPose(fish, vx, vy, realDelta, poseTarget, traits);
   let activity = activityFrame.activity;
   if (target.peck > 0 && !Number.isFinite(activity.contactX)) {
     const mouth = fishMouthPosition({ ...fish, x, y, visual: finalVisual }, state, index);
     activity = { ...activity, contactX: mouth.x, contactY: fishSubstrateY(fish, state, mouth.x, index) };
   }
+
+  // A first-order lag on the signed projection lets the tail swing through
+  // a reversal even when the fish changes its mind partway through a turn.
+  const pose = turnPose({ visual: finalVisual });
+  const projected = pose.facing * pose.widthScale;
+  const previous = fish.swim?.tailHeading ?? fish.visual?.facing ?? pose.facing;
+  swim.tailHeading = previous + (projected - previous) * (1 - Math.exp(-realDelta * (5 + traits.activity * 3)));
 
   const history = {
     ...fish.history,
@@ -594,6 +635,7 @@ function tickIndividual(fish, index, state, school, bubbles, realDelta, simDelta
     // Transient, one per fish, never serialised.
     attention,
     visual: finalVisual,
+    swim,
   };
 }
 
@@ -629,14 +671,20 @@ export function tick(state, dt) {
     timeOfDayHours,
     ...events,
   };
-  const school = tickSchool(context, realDelta, motionScale);
+  // Read a single snapshot, never the already-moved half of the cast.
+  const space = context.individuals.map((fish, index) => ({
+    x: fish.x, y: fish.y, vx: fish.vx,
+    radius: fishSpriteWidth(fish) / 2,
+    depth: individualVisualDepth(fish, index, context),
+  }));
+  const school = tickSchool(context, realDelta, motionScale, space);
   // One tank-wide relationship opportunity decides whether a familiar fish
   // initiates a quiet glass visit. The visit then rides as a steering overlay;
   // normal biological activity and direct touch attention remain authoritative.
   const activityContext = prepareVoluntaryGlassVisits({ ...context, school });
   const bubbles = createBubbleWorldRecords(activityContext);
   const movedIndividuals = activityContext.individuals.map((fish, index) =>
-    tickIndividual(fish, index, activityContext, school, bubbles, realDelta, simDelta, motionScale),
+    tickIndividual(fish, index, activityContext, school, bubbles, space, realDelta, simDelta, motionScale),
   );
   const individuals = updateSocialMemories(movedIndividuals, realDelta)
     .map((fish, index) => tickFishExhale(fish, index, context, realDelta));

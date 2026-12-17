@@ -1,6 +1,6 @@
-import { scatteredDepth, spreadDepth } from "./depth.js";
+import { scatteredDepth } from "./depth.js";
 import { SURFACE_Y_ROWS, substrateSurfaceY } from "./environment.js";
-import { fishMouthPosition } from "./fish-motion.js";
+import { fishMouthPosition, individualVisualDepth } from "./fish-motion.js";
 import {
   SUBSTRATE_RELEASE_INTENSITY,
   environmentStimuli,
@@ -240,7 +240,7 @@ export function tickFishExhale(fish, index, state, realDelta) {
     const mouth = fishMouthPosition(fish, state, index);
     return { ...fish, exhale: {
       x: mouth.x, y: mouth.y, startedAt: state.elapsedRealSeconds,
-      distance: spreadDepth(state.seed, fish.seed, index, state.individuals.length, state.elapsedRealSeconds),
+      distance: individualVisualDepth(fish, index, state),
     } };
   }
   if (fish.exhale && state.elapsedRealSeconds - fish.exhale.startedAt > 4.8) {

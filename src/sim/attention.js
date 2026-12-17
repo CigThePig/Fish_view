@@ -209,7 +209,7 @@ const HOLD_PRESENCE_INTEREST = 1.2;
 // gone back to their evening, and it is the difference between a hold that
 // decays into a tap and a hold that is a presence.
 const HOLD_INTEREST_FLOOR = 0.15;
-const HOLD_INTEREST_FLOOR_GLASS = 0.45;
+const HOLD_INTEREST_FLOOR_GLASS = 0.40;
 
 // A fish already answering this presence is a little more likely to go on
 // answering it than a fish of equal interest that is not. Without it the
@@ -249,7 +249,8 @@ const LINGER_SECONDS = 2.2;
 
 // Before this much of its response has passed, a fish that has not left its
 // line has noticed rather than oriented.
-const NOTICE_SECONDS = 0.4;
+// The response clock can include the press before it becomes a hold.
+const NOTICE_SECONDS = 0.85;
 
 // Below this much habituation left, a passive answer is no longer visible and
 // the fish has settled.

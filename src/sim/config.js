@@ -75,6 +75,7 @@ export const MAX_DRIVE_HOURS_PER_REAL_SECOND = 1;
 // simulated time runs faster, where 38 simulated seconds elapse inside a single
 // frame and a fish would abandon foraging long before it finished descending.
 // Together they keep the pace of behavior change readable at every time scale.
+// Reference duration, scaled by each swimmer's patience before the real-time floor.
 export const MIN_BEHAVIOR_SIM_SECONDS = 38;
 export const MIN_BEHAVIOR_REAL_SECONDS = 12;
 

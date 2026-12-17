@@ -98,10 +98,11 @@ test("the profile the lab prints back is the profile that is authored", () => {
 });
 
 test("overrides ride on state and never touch the module tables", () => {
+  const original = STEERING_PROFILES.cruise.maximumSpeed;
   const tuned = { choreographyTuning: { steering: { cruise: { maximumSpeed: 0.11 } } } };
   assert.equal(choreographyFor(tuned, ACTIVITIES.cruise).maximumSpeed, 0.11);
   assert.equal(choreographyFor(null, ACTIVITIES.cruise).maximumSpeed, STEERING_PROFILES.cruise.maximumSpeed);
-  assert.equal(STEERING_PROFILES.cruise.maximumSpeed, 0.7);
+  assert.equal(STEERING_PROFILES.cruise.maximumSpeed, original);
   // An untuned field still resolves through the authored profile.
   assert.equal(
     resolvedSteeringProfile(tuned, ACTIVITIES.cruise).turningResponse,

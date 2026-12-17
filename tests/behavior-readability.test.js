@@ -1,9 +1,9 @@
-import { fishSubstrateY } from "../src/sim/fish-motion.js";
+import { fishSubstrateY, individualVisualScale } from "../src/sim/fish-motion.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { glyphBounds, glyphsForObject } from "../src/render/scene.js";
-import { bodyMotionForFish, render } from "../src/render/render.js";
+import { render } from "../src/render/render.js";
 import { createBubbleWorldRecords } from "../src/sim/bubbles.js";
 import {
   CHASE_BREAK_SECONDS,
@@ -27,7 +27,7 @@ import {
   surfaceSafeY,
 } from "../src/sim/fish-motion.js";
 import { spriteMouthOffset } from "../src/art/sprites.js";
-import { spriteForFish } from "../src/sim/fish-growth.js";
+import { fishSpriteWidth, spriteForFish } from "../src/sim/fish-growth.js";
 import { substrateSurfaceY } from "../src/sim/environment.js";
 import { createAquariumState, withSettings } from "../src/sim/state.js";
 import { fishShoals } from "../src/sim/fish-roster.js";
@@ -92,7 +92,7 @@ test("school, deliberate follow, companion formation, and chase expose different
   const sourceIndex = base.individuals.findIndex((fish, index) => index >= 3 && !fishShoals(fish.seed));
   const companionIndex = base.individuals.findIndex((fish, index) => index !== sourceIndex && index >= 3);
   assert.ok(sourceIndex >= 0 && companionIndex >= 0);
-  const source = base.individuals[sourceIndex];
+  const source = { ...base.individuals[sourceIndex], x: 30, y: 9 };
   const companion = { ...base.individuals[companionIndex], x: 35, y: 9, vx: 0.48, vy: 0.06 };
   const state = {
     ...base,
@@ -258,22 +258,17 @@ test("playful chase gives the evader the first beat, then accelerates beyond fol
   const away = { x: chased.x - chaser.x, y: chased.y - chaser.y };
   assert.ok(away.x * evasion.x + away.y * evasion.y > 0);
 
-  // Recognised but not yet panicking: at four rows the chased fish carries on
-  // with what it was doing, and the chaser gets to close the distance.
+  // An invitation leaves a beat for the partner to notice.
+  const approaching = { ...chaser, activity: { ...chaser.activity, ageRealSeconds: 0.4 } };
   const distant = { ...chased, x: chaser.x + 4 };
-  const distantState = {
+  assert.equal(chaseEvasionForFish(distant, {
     ...state,
-    individuals: state.individuals.map((fish, index) => (index === 1 ? distant : fish)),
-  };
-  const distantEvasion = chaseEvasionForFish(distant, distantState);
-  assert.ok(
-    !distantEvasion || distantEvasion.strength < 0.2,
-    "the chased fish bolted from further away than the chaser can close",
-  );
+    individuals: [approaching, distant],
+  }), null);
 
   const initialGap = Math.hypot(chaser.x - chased.x, chaser.y - chased.y);
   let chasedState = state;
-  for (let frame = 0; frame < 8; frame += 1) chasedState = tick(chasedState, 0.1);
+  for (let frame = 0; frame < 3; frame += 1) chasedState = tick(chasedState, 0.1);
   const escapedChaser = chasedState.individuals[0];
   const escapedFish = chasedState.individuals[1];
   const escapedGap = Math.hypot(
@@ -288,10 +283,10 @@ test("playful chase gives the evader the first beat, then accelerates beyond fol
   // Once the escape beat has had room to read, the chaser must answer rather
   // than remaining in the glide envelope. This checks realised motion, not just
   // the target speed above.
-  for (let frame = 0; frame < 24; frame += 1) chasedState = tick(chasedState, 0.1);
+  for (let frame = 0; frame < 10; frame += 1) chasedState = tick(chasedState, 0.1);
   const answeringChaser = chasedState.individuals[0];
   assert.equal(answeringChaser.activity.current, ACTIVITIES.playfulChase);
-  assert.ok(Math.hypot(answeringChaser.vx, answeringChaser.vy) > 0.8);
+  assert.ok(Math.hypot(answeringChaser.vx, answeringChaser.vy) > 4);
 
   const breakingChaser = {
     ...chaser,
@@ -483,12 +478,9 @@ test("plant inspection stays local while weaving alternates route sides", () => 
     },
   };
   const inspect = resolveActivityTarget(near, index, base, near.activity);
-  // The head sweep and the hover are sines with seeded phases, so two arbitrary
-  // instants can land on the same point however lively the inspection is. What
-  // has to be true is that the station moves over the span of one, which is
-  // read from the path rather than from a pair of samples.
+  // Look at the whole visit, including the first approach and withdrawal.
   const path = Array.from({ length: 26 }, (_, step) => {
-    const ageRealSeconds = 3.1 + step * 0.1;
+    const ageRealSeconds = inspect.plantVisitHoldSeconds * step / 25;
     return resolveActivityTarget(
       { ...near, activity: { ...near.activity, ageRealSeconds } },
       index,
@@ -496,7 +488,6 @@ test("plant inspection stays local while weaving alternates route sides", () => 
       { ...near.activity, ageRealSeconds },
     );
   });
-  const later = path.at(-1);
   const travel = Math.max(...path.map((point) => (
     Math.hypot(point.x - inspect.x, point.y - inspect.y)
   )));
@@ -506,8 +497,12 @@ test("plant inspection stays local while weaving alternates route sides", () => 
   assert.equal(approach.choreographyPhase, "approach");
   assert.ok(inspect.speed < approach.speed);
   assert.ok(travel > 0.2, `inspection hovered on one point (${travel.toFixed(3)} rows of travel)`);
-  assert.ok(path.every((point) => Math.abs(point.x - plant.x) < 1.8));
-  assert.ok(Math.abs(inspect.x - plant.x) < 1.8 && Math.abs(later.x - plant.x) < 1.8);
+  // A large fish stations farther out. Measure the nose, not its centre.
+  const snout = fishSpriteWidth(near) * individualVisualScale(near, index, base) / 2;
+  const reach = path.map(point => Math.abs(point.x - plant.x) - snout);
+  assert.ok(Math.min(...reach) < 0.35 && Math.min(...reach) > -1.2);
+  assert.ok(Math.max(...reach) < 2.4 && Math.max(...reach) > 1);
+  assert.ok(path.every(point => point.lookX === plant.x && point.backFin));
 
   const weaving = {
     ...source,
@@ -581,15 +576,27 @@ test("resting locomotion and body rhythm are measurably quieter than cruise", ()
   assert.ok(restTarget.speed < cruiseTarget.speed * 0.3);
   assert.ok(restTarget.choreography.turningResponse < cruiseTarget.choreography.turningResponse * 0.5);
 
-  const restBody = bodyMotionForFish(resting);
-  const cruiseBody = bodyMotionForFish(cruising);
-  const chaseBody = bodyMotionForFish({
-    ...source,
-    vx: 0.8,
-    activity: createActivityState(ACTIVITIES.playfulChase),
+  // Compare actual integrated strokes, including the quiet glides, over
+  // the same interval. Activity labels alone no longer set a playback rate.
+  function rhythm(fish, target) {
+    let effort = 0;
+    let radians = 0;
+    for (let frame = 0; frame < 100; frame += 1) {
+      const { vx, vy, swim } = steerActivityVelocity(fish, target, { realDelta: 0.1 });
+      if (fish.swim) radians += (swim.phase - fish.swim.phase + 2 * Math.PI) % (2 * Math.PI);
+      effort += swim.effort;
+      fish = { ...fish, vx, vy, swim };
+    }
+    return { radians, effort };
+  }
+  const rest = rhythm(resting, restTarget);
+  const cruise = rhythm(cruising, cruiseTarget);
+  const chase = rhythm(withActivity(source, "social", ACTIVITIES.playfulChase), {
+    x: source.x + 5, y: source.y, speed: 2, playfulChase: true,
+    choreographyPhase: "pursuit", choreography: { maximumSpeed: 2 },
   });
-  assert.ok(restBody.rate < cruiseBody.rate * 0.5);
-  assert.ok(restBody.deformation < cruiseBody.deformation * 0.5);
-  assert.ok(chaseBody.rate > cruiseBody.rate * 1.5);
-  assert.ok(chaseBody.deformation > cruiseBody.deformation * 1.3);
+  assert.ok(rest.radians < cruise.radians * 0.7);
+  assert.ok(rest.effort < cruise.effort * 0.5);
+  assert.ok(chase.radians > cruise.radians * 1.3);
+  assert.ok(chase.effort > cruise.effort * 1.4);
 });

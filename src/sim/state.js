@@ -895,7 +895,7 @@ export function advanceOffline(state, realSeconds) {
     // stay unique across a resume.
     stimuli: Object.freeze([]),
     impulses: Object.freeze([]),
-    individuals: advanced.individuals.map(({ exhale, ...source }) => {
+    individuals: advanced.individuals.map(({ exhale, swim, ...source }) => {
       // Saturation is about a burst of attention now, not a durable opinion of
       // the viewer. An offline gap therefore clears the transient clock while
       // the long-term familiarity value remains untouched.

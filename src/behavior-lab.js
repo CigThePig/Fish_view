@@ -1,5 +1,6 @@
 import { CanvasSceneRenderer } from "./render/canvas-renderer.js";
-import { render } from "./render/render.js";
+import { focusScene } from "./dev/focus-scene.js";
+import { createMotionRenderer } from "./render/render.js";
 import {
   SCENE_FIELDS,
   constrainedSceneEdit,
@@ -31,6 +32,9 @@ const TICK_SECONDS = 0.1;
 const query = new URLSearchParams(globalThis.location.search);
 const canvas = document.querySelector("#behavior-canvas");
 const renderer = new CanvasSceneRenderer(canvas);
+const present = createMotionRenderer();
+const focus = document.querySelector("#focus-subjects");
+focus.checked = query.get("focus") === "1";
 const behaviorSelect = document.querySelector("#behavior-select");
 
 const groupsHost = document.querySelector("#tuning-groups");
@@ -51,7 +55,9 @@ let scenarioId = showcaseScenario(query.get("activity")).id;
 const requestedSeed = query.get("seed");
 // No ?seed= means the scene the capture and readability tools grade, so the
 // deployed lab and the QA artifacts stay the same aquarium.
-const seed = requestedSeed ? hashSeed(requestedSeed) : SHOWCASE_DEFAULT_SEED;
+const numericSeed = Number(query.get("numericSeed"));
+const seed = Number.isInteger(numericSeed) && numericSeed > 0 && numericSeed <= 0xffffffff
+  ? numericSeed : requestedSeed ? hashSeed(requestedSeed) : SHOWCASE_DEFAULT_SEED;
 behaviorSelect.value = scenarioId;
 
 // Only the fields a person has actually moved. Everything else resolves from
@@ -59,6 +65,8 @@ behaviorSelect.value = scenarioId;
 // defaults, and the source printed below lists real edits.
 let tuning = { steering: {}, scene: {} };
 let state;
+let previous;
+let lastPose;
 let sequenceSeconds = 0;
 let accumulator = TICK_SECONDS;
 let lastFrame = performance.now();
@@ -307,13 +315,21 @@ async function copyText(text, label) {
 
 /* Showcase loop ----------------------------------------------------------- */
 
+function paint(pose) {
+  const frame = present(previous, state, pose / 2);
+  renderer.draw(focus.checked ? focusScene(frame, showcaseScenario(scenarioId)) : frame);
+  lastPose = pose;
+}
+
 function restart() {
   scenarioId = showcaseScenario(behaviorSelect.value).id;
 
   state = createShowcaseState({ scenario: scenarioId, seed });
   applyTuning();
   sequenceSeconds = 0;
-  renderer.draw(render(state));
+  previous = state;
+  accumulator = 0;
+  paint(2);
   updateReadout();
 }
 
@@ -339,16 +355,21 @@ function updateReadout() {
 function frame(timestamp) {
   accumulator += Math.min((timestamp - lastFrame) / 1000, 0.25);
   lastFrame = timestamp;
-  if (accumulator >= TICK_SECONDS) {
-    const delta = Math.min(accumulator, 0.25);
-    state = tickShowcase(state, delta, scenarioId);
-    sequenceSeconds += delta;
-    accumulator = 0;
-    if (sequenceSeconds >= showcaseScenario(scenarioId).loopSeconds) restart();
-    else {
-      renderer.draw(render(state));
-      updateReadout();
-    }
+  // Match the aquarium and MP4 capture. A slow display may skip a
+  // presentation, but never changes the size of a simulation step.
+  let advanced = false;
+  while (accumulator + 1e-9 >= TICK_SECONDS) {
+    accumulator -= TICK_SECONDS;
+    previous = state;
+    state = tickShowcase(state, TICK_SECONDS, scenarioId);
+    sequenceSeconds += TICK_SECONDS;
+    advanced = true;
+  }
+  const pose = accumulator + 1e-9 >= TICK_SECONDS / 2 ? 2 : 1;
+  if (sequenceSeconds + 1e-9 >= showcaseScenario(scenarioId).loopSeconds && pose === 2) restart();
+  else if (advanced || pose > lastPose) {
+    paint(pose);
+    if (advanced) updateReadout();
   }
   requestAnimationFrame(frame);
 }
@@ -359,6 +380,7 @@ function reselect() {
 }
 
 behaviorSelect.addEventListener("change", reselect);
+focus.addEventListener("change", () => paint(lastPose));
 
 document.querySelector("#restart-showcase").addEventListener("click", restart);
 

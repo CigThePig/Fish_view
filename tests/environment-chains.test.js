@@ -20,6 +20,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { substrateGrazeY } from "../src/sim/fish-motion.js";
+import { speciesCanBottomFeed } from "../src/sim/fish-growth.js";
 import { createBubbleWorldRecords, isInvestigableBubble } from "../src/sim/bubbles.js";
 import { substrateSurfaceY, waterSurfaceY } from "../src/sim/environment.js";
 import { ACTIVITIES, activityUtilities, tickFishActivity } from "../src/sim/fish-activities.js";
@@ -305,29 +307,33 @@ test("the burst a press knocks out of the gravel is genuinely investigable", () 
 
 test("a grazing fish leans its patch onto a fresh cloud of silt", () => {
   const base = settled(5);
-  const grazing = base.individuals.map((fish, index) => ({ fish, index }))
-    .filter(({ fish }) => fish.behavior?.current === "forage"
-      || fish.activity?.current === ACTIVITIES.substrateSearch);
-  // The chain is about a fish that is already working the bottom, so the test
-  // poses one rather than waiting for hunger: the pull it measures is read on
-  // the production target resolver either way.
-  const { fish, index } = grazing[0] ?? { fish: base.individuals[0], index: 0 };
+  // Pose a real grazer on its graze line. A fish still descending has
+  // no search patch, and a point already at full extension cannot lean
+  // any farther. Put the cloud on the opposite side of the quiet sweep.
+  const index = base.individuals.findIndex((f, i) => i >= 3 && speciesCanBottomFeed(f.seed));
+  const fish = base.individuals[index];
   const worker = {
-    ...fish,
-    behavior: { ...fish.behavior, current: "forage" },
+    ...fish, x: 33, vx: 0, vy: 0, forageDip: 0, attention: null,
+    behavior: { ...fish.behavior, current: "forage", ageRealSeconds: 0 },
     activity: { ...fish.activity, current: ACTIVITIES.substrateSearch, ageRealSeconds: 4 },
   };
+  worker.y = substrateGrazeY(worker, base, worker.x, index);
   const posed = { ...base, individuals: base.individuals.map((one, at) => (at === index ? worker : one)) };
-  const cloudX = Math.min(posed.cols - 6, Math.max(6, worker.x + 6));
-  const disturbed = tick(applyTouch(posed, cloudX, sandY(posed, cloudX)), STEP);
+  const routeX = (state) => {
+    const { target } = tickFishActivity(state.individuals[index], index, state, STEP, {
+      bubbles: createBubbleWorldRecords(state), school: state.school,
+    });
+    assert.ok(target.forageSearching);
+    return target.x;
+  };
   const quiet = tick(posed, STEP);
-
-  // The graze line the production resolver actually steers at, with and
-  // without the cloud, from the same pose and the same frame.
-  const routeX = (state) => tickFishActivity(state.individuals[index], index, state, STEP, {
-    bubbles: createBubbleWorldRecords(state),
-    school: state.school,
-  }).target.x;
+  const cloudX = worker.x + (routeX(quiet) < worker.x ? 6 : -6);
+  // Isolate the environmental consequence. The tap itself can interrupt
+  // the meal and turn the worker into a viewer responder.
+  const pressed = tapAndSettle(posed, cloudX, sandY(posed, cloudX), 0.4);
+  const clouds = environmentStimuli(pressed, "substrate-release");
+  assert.equal(clouds.length, 1);
+  const disturbed = { ...quiet, stimuli: clouds };
   const drawn = Math.abs(routeX(disturbed) - cloudX);
   const ignored = Math.abs(routeX(quiet) - cloudX);
   assert.ok(drawn < ignored - 0.2,
@@ -567,9 +573,11 @@ test("a fish acts on a consequence only while there is something there to see", 
   const withSpent = { ...posed, stimuli: Object.freeze([spent]) };
   const withFresh = { ...posed, stimuli: Object.freeze([aged("surface-break", 0.2, SURFACE_BREAK_INTENSITY)]) };
   assert.ok(perceivesStimulus(explorer, spent), "the probe was not even in reach, so this proves nothing");
-  assert.equal(activityUtilities(explorer, 6, withSpent)[ACTIVITIES.surfaceInvestigate], undefined,
-    "a fish set out for a patch of surface the renderer had stopped drawing");
-  assert.notEqual(activityUtilities(explorer, 6, withFresh)[ACTIVITIES.surfaceInvestigate], undefined);
+  const interest = (state) => activityUtilities(explorer, 6, state)[ACTIVITIES.surfaceInvestigate] ?? 0;
+  // A nearby explorer may independently notice the meniscus. A spent
+  // disturbance must contribute exactly as much as an absent one.
+  assert.equal(interest(withSpent), interest({ ...posed, stimuli: [] }));
+  assert.ok(interest(withFresh) > interest(withSpent));
   assert.equal(render(withSpent).objects.filter((object) => object.id.startsWith("surface-break:")).length, 0);
 });
 

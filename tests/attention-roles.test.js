@@ -145,7 +145,11 @@ test("a press is classified by what it landed on, and that shapes who cares", ()
   for (const [x, y] of [[33, 9.5], [33, 15], [33, 2], [base.plants[0].x, 12]]) {
     assert.ok(STIMULUS_CONTEXTS.includes(classifyStimulusContext(base, x, y)));
   }
-  assert.equal(classifyStimulusContext(base, base.cols * 0.38, 15), "substrate");
+  // The same point can have a fish in front of it after a different swim.
+  const clear = { ...base, individuals: [] };
+  assert.equal(classifyStimulusContext(clear, base.cols * 0.38, 15), "substrate");
+  const foreground = { ...base.individuals[0], x: base.cols * 0.38, y: 15 };
+  assert.equal(classifyStimulusContext({ ...clear, individuals: [foreground] }, foreground.x, 15), "fish");
 
   // Same fish, same distance, different event: the one that matches its taste
   // is the one it finds more interesting.

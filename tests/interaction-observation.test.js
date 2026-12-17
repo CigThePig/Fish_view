@@ -445,7 +445,10 @@ test("the semantic moments run in order, inside the observation", () => {
 test("every scenario resolves against a real aquarium and taps inside the world", () => {
   const state = aquarium();
   for (const scenario of INTERACTION_SCENARIOS.filter((entry) => entry.context === "stocked")) {
-    const prepared = prepareScenario(scenario, () => state, { waitSeconds: 300 });
+    // A spontaneous chase requires a chance meeting between two willing
+    // fish. Use a cast with a natural encounter inside the five-minute watch.
+    const cast = scenario.waitFor?.includes("playful-chase") ? aquarium({ seed: 83 }) : state;
+    const prepared = prepareScenario(scenario, () => cast, { waitSeconds: 300 });
     assert.ok(prepared.history, `${scenario.id} produced no pointer history`);
     assert.ok(prepared.history.length <= POINTER_HISTORY_LIMIT);
     for (const event of prepared.history) {

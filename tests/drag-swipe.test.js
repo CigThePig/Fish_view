@@ -344,7 +344,9 @@ test("no finger drives a fish", () => {
       onFrame: (state) => {
         const contact = heldStimulus(state);
         for (const fish of state.individuals) {
-          ceiling = Math.max(ceiling, Math.hypot(fish.vx, fish.vy));
+          const speed = Math.hypot(fish.vx, fish.vy);
+          assert.ok(speed <= 4.001, "no fish exceeds the escape sprint");
+          if (fish.activity?.current === "touch-react") ceiling = Math.max(ceiling, speed);
           activities.add(fish.activity?.current);
         }
         if (!contact || contact.gesture === GESTURES.press) return;
@@ -357,8 +359,7 @@ test("no finger drives a fish", () => {
     // Half a second of coincidence is a fish crossing the finger's path. A
     // driven fish would be there for the whole three seconds.
     assert.ok(longest * STEP < 1, `seed ${seed}: a fish rode the contact for ${(longest * STEP).toFixed(1)}s`);
-    // And it is still swimming at its own speed. The aquarium's own ceiling is
-    // a little over a cell a second; nothing a finger does may exceed it.
+    // The finger response remains gentle even as other fish sprint past.
     assert.ok(ceiling < 1.6, `seed ${seed}: a fish reached ${ceiling.toFixed(2)} cells/s`);
     // The room is still a room: a drag does not synchronise the cast.
     assert.ok(activities.size >= 4, `seed ${seed}: only ${activities.size} activities survived a drag`);

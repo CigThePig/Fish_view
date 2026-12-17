@@ -1,3 +1,4 @@
+import { motionSample } from "./motion.js";
 import { drawLivingWorld } from './living-world.js';
 import { mirrorRows } from "../art/mirror.js";
 import { PLANT_SPECIES_BY_ID } from "../art/plants.js";
@@ -29,12 +30,12 @@ import {
   surfaceBreakAmplitude,
 } from "../sim/interaction-events.js";
 import { drawWaterImpulses } from "./water-impulses.js";
-import { fishSubstrateY, individualVisualDepth, fishMouthPosition, forageActivity, turnPose } from "../sim/fish-motion.js";
+import { fishSubstrateY, individualVisualDepth, fishMouthPosition, forageActivity, turningFace, turnPose } from "../sim/fish-motion.js";
 import { createPlantFrameContext, createPlantSpecimen } from "../sim/plants.js";
 import { sample01, sampleRange, sampleSigned } from "../sim/prng.js";
-import { pitchGlyphSpin } from "./fish-pitch.js";
+import { pitchCoordinate, pitchGlyphSpin } from "./fish-pitch.js";
 import { fishBodyFill } from "./fish-body.js";
-import { glyphWidthScale, poseSprite } from "./fish-pose.js";
+import { glyphWidthScale, poseSprite, spritePoints } from "./fish-pose.js";
 import { drawBubbles } from "./bubbles.js";
 import {
   worldLayer,
@@ -42,7 +43,6 @@ import {
   laneForDepth,
   schoolDepthScale,
   scatteredDepth,
-  spreadDepth,
 } from "./depth.js";
 import { bodyFillForDepth, mixColor, MASK_SYMBOLS, scenePalette } from "./palette.js";
 import {
@@ -60,45 +60,12 @@ import {
 } from "./scene.js";
 
 const TAU = Math.PI * 2;
-const BODY_MOTION_BY_ACTIVITY = Object.freeze({
-  "drifting-inspect": Object.freeze({ rate: 0.8, deformation: 0.75, bob: 0.3 }),
-  cruise: Object.freeze({ rate: 1, deformation: 1, bob: 1 }),
-  "open-water-wander": Object.freeze({ rate: 1.03, deformation: 1, bob: 0.9 }),
-  "plant-investigate": Object.freeze({ rate: 0.76, deformation: 0.72, bob: 0.48 }),
-  "plant-weave": Object.freeze({ rate: 1.2, deformation: 1.08, bob: 0.68 }),
-  "bubble-investigate": Object.freeze({ rate: 1.36, deformation: 1.22, bob: 0.7 }),
-  "surface-investigate": Object.freeze({ rate: 0.95, deformation: 0.9, bob: 0.42 }),
-  "school-follow": Object.freeze({ rate: 0.94, deformation: 0.9, bob: 0.68 }),
-  "individual-follow": Object.freeze({ rate: 0.86, deformation: 0.84, bob: 0.58 }),
-  "companion-cruise": Object.freeze({ rate: 0.7, deformation: 0.66, bob: 0.4 }),
-  "playful-chase": Object.freeze({ rate: 1.56, deformation: 1.34, bob: 0.68 }),
-  "substrate-search": Object.freeze({ rate: 0.7, deformation: 0.76, bob: 0.24 }),
-  "open-water-rest": Object.freeze({ rate: 0.4, deformation: 0.48, bob: 0.18 }),
-  "plant-shelter": Object.freeze({ rate: 0.34, deformation: 0.42, bob: 0.14 }),
-  "touch-react": Object.freeze({ rate: 1.24, deformation: 1.12, bob: 0.74 }),
-  "arrival-enter": Object.freeze({ rate: 1.04, deformation: 1, bob: 0.8 }),
-});
 const BAYER_4 = Object.freeze([
   Object.freeze([0, 8, 2, 10]),
   Object.freeze([12, 4, 14, 6]),
   Object.freeze([3, 11, 1, 9]),
   Object.freeze([15, 7, 13, 5]),
 ]);
-
-export function bodyMotionForFish(fish) {
-  const base = BODY_MOTION_BY_ACTIVITY[fish.activity?.current]
-    ?? BODY_MOTION_BY_ACTIVITY.cruise;
-  const speed = Math.hypot(fish.vx ?? 0, fish.vy ?? 0);
-  const energetic = fish.activity?.current === "playful-chase"
-    || fish.activity?.current === "bubble-investigate"
-    || fish.activity?.current === "touch-react";
-  const speedLift = energetic ? clamp((speed - 0.42) / 0.48, 0, 1) : 0;
-  return {
-    rate: base.rate + speedLift * 0.16,
-    deformation: base.deformation + speedLift * 0.1,
-    bob: base.bob,
-  };
-}
 
 // Fixed surfaces and overlays bracket the shared world distance axis (20..56).
 // The group names remain authoring-lab anchors; production inhabitants use
@@ -629,9 +596,10 @@ function drawSchool(builder, state, palette, metrics) {
     const displayed = facing < 0 ? mirrorRows([source])[0] : source;
     const chars = [...displayed];
     const seed = state.seed ^ Math.imul(index + 1, 0x9e3779b1);
-    const phase = state.elapsedRealSeconds * sampleRange(seed, 1800, 2.2, 3.2)
+    const phase = state.elapsedRealSeconds * sampleRange(seed, 1800, 5.6, 8.4)
       + sampleRange(seed, 1801, 0, TAU);
-    const bob = Math.sin(phase * 0.46) * 0.035;
+    const pitch = clamp(Math.atan2(fish.vy * 2, Math.abs(fish.vx) + 0.2) * 180 / Math.PI, -19, 19);
+    const spin = pitchGlyphSpin(pitch, facing);
     const compression = 0.58 + clamp(Math.abs(fish.vx) / 0.34, 0, 1) * 0.42;
     // Distance from the glass, unrelated to how deep the fish is swimming.
     const distance = scatteredDepth(seed, 1900, state.elapsedRealSeconds);
@@ -643,10 +611,16 @@ function drawSchool(builder, state, palette, metrics) {
     const color = laneColors[index % 2];
     const glyphs = chars.map((char, offset) => {
       const tail = chars.length <= 1 ? 0 : facing > 0 ? 1 - offset / (chars.length - 1) : offset / (chars.length - 1);
+      const anchor = pitchCoordinate(
+        (offset - (chars.length - 1) / 2) * spacing * compression,
+        Math.sin(phase) * 0.068 * tail,
+        { facing, pitch },
+      );
       return positionedGlyph(metrics, {
         char,
-        worldX: fish.x + (offset - (chars.length - 1) / 2) * spacing * compression,
-        worldY: fish.y + bob + Math.sin(phase - offset * 0.55) * 0.045 * tail,
+        worldX: fish.x + anchor.x,
+        worldY: fish.y + anchor.y,
+        ...spin,
         fg: color,
         scaleX: scale,
         scaleY: scale,
@@ -673,46 +647,73 @@ function individualParts(fish, state, palette, metrics, deformationStrength = 1,
   // has finished growing.
   const sprite = spriteForFish(fish);
   const turning = turnPose(fish);
-  const bodyMotion = bodyMotionForFish(fish);
-  const activityDeformation = deformationStrength * bodyMotion.deformation;
+  const activityDeformation = deformationStrength * (fish.swim?.effort ?? 0);
+  const bend = deformationStrength * (fish.swim?.bend ?? 0);
   const masks = lane === null ? palette.masks : palette.depthLanes[lane].masks;
-  const frequency = sampleRange(fish.seed, 100, 0.55, 0.78)
-    * (0.64 + palette.daylight * 0.36)
-    * bodyMotion.rate;
-  const phase = state.elapsedRealSeconds * TAU * frequency + sampleRange(fish.seed, 101, 0, TAU);
-  const bob = Math.sin(state.elapsedRealSeconds * TAU * sampleRange(fish.seed, 102, 0.12, 0.19)
-    + sampleRange(fish.seed, 103, 0, TAU))
-    * sampleRange(fish.seed, 104, 0.045, 0.085)
-    * bodyMotion.bob;
-  const pitch = Number.isFinite(fish.visual?.pitch) ? fish.visual.pitch : 0;
+  const phase = fish.swim?.phase ?? sampleRange(fish.seed, 101, 0, TAU);
+  const face = turningFace(fish, turning);
+  // The frontal outline still has thickness when its heading crosses zero.
+  // Ease out the side view's lean so a tall fin cannot snap across the eye.
+  const profile = face ? clamp((turning.widthScale - 0.32) / 0.26, 0, 1) : 1;
+  const pitch = Number.isFinite(fish.visual?.pitch) ? fish.visual.pitch * profile : 0;
   const cellAspect = metrics.cellHeight / metrics.cellWidth;
+  // During a pivot the tail is still on the departure side when the
+  // nose has already cleared the glass. Keep the head and mouth registered.
+  const projection = turning.facing * turning.widthScale;
+  const trail = ((fish.swim?.tailHeading ?? projection) - projection)
+    * (spritePoints(sprite).width - 1) / 2 * profile;
   const points = poseSprite(sprite, {
     facing: turning.facing,
     phase,
+    bend,
+    trail,
     deformationStrength: activityDeformation,
     turnScale: turning.widthScale,
     pitch,
     cellAspect,
   });
-  // One fish, one rotation: the same angle turns the anchors above and picks
-  // the cached rotated raster every glyph is drawn from.
-  const { spin, spinAspect } = pitchGlyphSpin(pitch, turning.facing, turning.widthScale, cellAspect);
-  const glyphs = points.map((point) => positionedGlyph(metrics, {
-    char: point.char,
-    worldX: fish.x + point.x * scale,
-    worldY: fish.y + point.y * scale + bob,
-    fg: maskColor(point.mask, fish.seed, masks),
-    scaleX: glyphWidthScale(turning.widthScale) * scale,
-    scaleY: scale,
-    spin,
-    spinAspect,
+  // The caudal fan turns into the stroke while the ribs follow the pitch.
+  // Both use the existing bounded rotation cache.
+  const body = pitchGlyphSpin(pitch, turning.facing, turning.widthScale, cellAspect);
+  const finPhase = phase - 3.2;
+  const flex = (16 * Math.cos(finPhase) - 19 * Math.sin(finPhase)) * activityDeformation + 16 * bend;
+  const fin = pitchGlyphSpin(pitch + flex, turning.facing, turning.widthScale, cellAspect);
+  const joint = pitchGlyphSpin(pitch + flex * 0.64, turning.facing, turning.widthScale, cellAspect);
+  const fan = clamp((turning.widthScale - 0.25) / 0.46, 0.2, 1);
+  const glyphs = [];
+  const mark = (char, mask, x, y, rotation, width, height) => glyphs.push(positionedGlyph(metrics, {
+    char, worldX: fish.x + x * scale, worldY: fish.y + y * scale,
+    fg: maskColor(mask, fish.seed, masks), scaleX: width * scale, scaleY: height * scale,
+    ...rotation,
   }));
+  const narrow = clamp(turning.widthScale * 1.4, 0.66, 1);
+  for (const point of points) {
+    if (face && "457".includes(point.mask)) continue;
+    const tail = point.mask === "6";
+    const rotation = point.tail === 1 ? fin : tail ? joint : body;
+    const exposure = clamp(Math.abs(point.x) - 0.65, 0, 1);
+    if (face && tail && exposure < 0.32) continue;
+    const size = tail ? fan * (turning.widthScale < 0.85 ? Math.max(exposure, fan) : 1) : 1;
+    mark(point.char, point.mask, point.x, point.y, rotation,
+      narrow * glyphWidthScale(turning.widthScale), size);
+  }
+  if (face) {
+    // The eye crosses the centre before the opposite cheek opens up.
+    // Retain each species' dorsal, belly and trailing fan throughout.
+    const { yaw, centre } = face;
+    mark("(", "7", -0.86 + yaw * 0.46, centre, body, 0.76, 1);
+    mark(")", "7", 0.86 + yaw * 0.46, centre, body, 0.76, 1);
+    mark("'", "4", yaw * 1.18, centre + 0.06, body, 0.86, 1);
+    mark("-", "5", face.x, face.y, body, 0.64, 0.7);
+  }
   const fill = fishBodyFill(sprite, metrics, {
     worldX: fish.x,
-    worldY: fish.y + bob,
+    worldY: fish.y,
     turnScale: turning.widthScale,
     facing: turning.facing,
     phase,
+    bend,
+    trail,
     deformationStrength: activityDeformation,
     pitch,
     scale,
@@ -731,9 +732,8 @@ function waterBandDepth(background, pixelY) {
 }
 
 function drawIndividuals(builder, state, palette, metrics, deformationStrength) {
-  const count = state.individuals.length;
   state.individuals.forEach((fish, index) => {
-    const distance = spreadDepth(state.seed, fish.seed, index, count, state.elapsedRealSeconds);
+    const distance = individualVisualDepth(fish, index, state);
     const lane = laneForDepth(distance);
     const parts = individualParts(fish, state, palette, metrics, deformationStrength, {
       verticalDepth: waterBandDepth(builder.background, fish.y * metrics.cellHeight),
@@ -989,7 +989,7 @@ function drawSubstrate(builder, state, palette, metrics) {
   }
 }
 
-export function render(state, { deformationStrength = 1 } = {}) {
+function environment(state) {
   const palette = scenePalette(state);
   const builder = builderForState(state, palette);
   const metrics = sceneMetrics(builder);
@@ -1005,13 +1005,38 @@ export function render(state, { deformationStrength = 1 } = {}) {
   }
   drawSurfaceBreak(builder, state, palette, metrics);
   drawBubbles(builder, state, palette, metrics, LAYERS.ambient);
-  drawSchool(builder, state, palette, metrics);
   drawForageDebris(builder, state, palette, metrics);
   drawSubstrateSilt(builder, state, palette, metrics);
-  drawIndividuals(builder, state, palette, metrics, deformationStrength);
   drawWaterImpulses(builder, state, palette, metrics);
   drawSubstrate(builder, state, palette, metrics);
+  return { builder, palette, metrics };
+}
+
+function compose({ builder, palette, metrics }, state, deformationStrength) {
+  drawSchool(builder, state, palette, metrics);
+  drawIndividuals(builder, state, palette, metrics, deformationStrength);
   return finalizeScene(builder);
+}
+
+export function render(state, { deformationStrength = 1 } = {}) {
+  return compose(environment(state), state, deformationStrength);
+}
+
+// Keep a single tick's environment. Extra presentations only pose swimmers,
+// reusing the immutable habitat objects, damage signatures and glyphs.
+export function createMotionRenderer() {
+  let last;
+  let water;
+  return (previous, current, fraction = 1) => {
+    const base = fraction >= 1 ? current : previous;
+    if (last !== base) {
+      water = environment(base);
+      last = base;
+    }
+    const { builder } = water;
+    const copy = { ...builder, objects: builder.objects.slice(), glyphs: builder.glyphs.slice() };
+    return compose({ ...water, builder: copy }, motionSample(previous, current, fraction), 1);
+  };
 }
 
 // The lab draws on its own grid, and it has to keep the font's own 12x24 cell
