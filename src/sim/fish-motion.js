@@ -353,7 +353,7 @@ export function individualVisualDepth(fish, index, state) {
     individuals.length,
     state.elapsedRealSeconds,
   );
-  return distance;
+  return distance + (1 - distance) * (fish.swim?.nearGlass ?? 0) * 0.93;
 }
 
 export function individualVisualScale(fish, index, state) {

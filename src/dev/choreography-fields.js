@@ -28,11 +28,11 @@ export const CHASE_BREAK_CEILING_SECONDS = Math.min(
 // Every profile carries the same twelve, because the steering controller
 // answers a target the same way whatever the fish thinks it is doing.
 export const STEERING_FIELDS = Object.freeze([
-  field("accelerationResponse", "Acceleration", "higher answers a speed change sooner", 0.1, 5, 0.01),
+  field("accelerationResponse", "Acceleration", "higher answers a speed change sooner", 0.1, 8, 0.01),
   field("turningResponse", "Turning", "higher swings the heading round faster", 0.1, 5, 0.01),
   field("verticalSpeedScale", "Vertical speed", "share of the requested speed spent climbing or diving", 0, 2, 0.01),
   field("minimumSpeed", "Minimum speed", "rows/s the fish never drops below", 0, 0.5, 0.005),
-  field("maximumSpeed", "Maximum speed", "rows/s ceiling", 0.05, 4, 0.01),
+  field("maximumSpeed", "Maximum speed", "rows/s ceiling", 0.05, 11, 0.01),
   field("approachRadius", "Approach radius", "rows · where the fish starts easing off", 0, 6, 0.05),
   field("arrivalSpeedScale", "Arrival speed", "share of the speed kept once it arrives", 0, 1, 0.01),
   field("positionGain", "Position gain", "how hard a distance error is answered", 0, 2, 0.01),
@@ -116,7 +116,7 @@ export const SCENE_FIELDS = Object.freeze({
     field("speedAffinity", "Speed · wander affinity", "rows/s added by a wanderer", 0, 1, 0.005),
   ]),
   "plant-investigate": Object.freeze([
-    field("approachSpeed", "Approach speed", "rows/s crossing to the plant", 0.02, 1.2, 0.005),
+    field("approachSpeed", "Approach speed", "rows/s crossing to the plant", 0.02, 2, 0.005),
     field("approachCuriosity", "Approach · curiosity", "rows/s added by a curious fish", 0, 1, 0.005),
     field("inspectSpeed", "Inspect speed", "rows/s while reading one local feature", 0.01, 0.8, 0.005),
     field("inspectCuriosity", "Inspect · curiosity", "rows/s added by a curious fish", 0, 0.5, 0.005),
@@ -126,7 +126,7 @@ export const SCENE_FIELDS = Object.freeze({
     field("hoverRows", "Hover", "rows the body rises and falls while inspecting", 0, 0.8, 0.01),
     field("inspectSecondsMin", "Inspect time · min", "seconds held on the local inspection beat", 1, 8, 0.05),
     field("inspectSecondsMax", "Inspect time · max", "seconds held on the local inspection beat", 1, 8, 0.05),
-    field("retreatSpeed", "Retreat speed", "rows/s leaving the plant after inspection", 0.02, 1.2, 0.005),
+    field("retreatSpeed", "Retreat speed", "rows/s leaving the plant after inspection", 0.02, 2, 0.005),
     field("retreatActivity", "Retreat · activity", "rows/s added by an energetic fish", 0, 0.6, 0.005),
     field("retreatColumns", "Retreat distance", "minimum columns moved clear of the plant", 1, 6, 0.05),
     field("retreatRows", "Retreat vertical variation", "rows of seeded vertical offset on departure", 0, 2, 0.01),
@@ -184,12 +184,12 @@ export const SCENE_FIELDS = Object.freeze({
     field("speedSociability", "Speed · sociability", "rows/s added by a sociable fish", 0, 1, 0.005),
   ]),
   "playful-chase": Object.freeze([
-    field("approachSpeed", "Chaser speed · approach", "rows/s while it is still closing", 0.05, 1.6, 0.005),
-    field("pursuitSpeed", "Chaser speed · pursuit", "rows/s once the chase is on", 0.05, 1.6, 0.005),
+    field("approachSpeed", "Chaser speed · approach", "columns/s while it is still closing", 0.05, 11, 0.005),
+    field("pursuitSpeed", "Chaser speed · pursuit", "columns/s once the chase is on", 0.05, 11, 0.005),
     field("lungeSpeedGain", "Chaser lunge", "rows/s added at the top of each lunge", 0, 2, 0.005),
-    field("evasionSpeed", "Evader speed", "rows/s the chased fish bolts at", 0.05, 1.6, 0.005),
+    field("evasionSpeed", "Evader speed", "columns/s the chased fish bolts at", 0.05, 11, 0.005),
     field("evasionProximityGain", "Evader panic", "rows/s added as the chaser closes", 0, 1, 0.005),
-    field("evasionSideRows", "Evader sidestep", "lateral escape strength during the dodge pulse", 0, 2, 0.01),
+    field("evasionSideRows", "Evader sidestep", "rows to the first bend", 0, 2, 0.005),
     field("evasionBurstGain", "Evader dodge burst", "rows/s added at the top of the dodge pulse", 0, 2, 0.005),
     field("approachLeadSeconds", "Lead · approach", "seconds ahead of the companion it aims", 0, 3, 0.01),
     field("pursuitLeadSeconds", "Lead · pursuit", "seconds ahead of the companion it aims", 0, 3, 0.01),

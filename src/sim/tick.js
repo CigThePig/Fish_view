@@ -14,6 +14,7 @@ import { advanceAquariumHistory } from "./aquarium-history.js";
 import { clamp, createSchoolFish, traitsFromSeed } from "./entities.js";
 import {
   chaseEvasionForFish,
+  choreographyFor,
   steerActivityVelocity,
 } from "./fish-choreography.js";
 import { fishSpriteWidth, speciesCanBottomFeed } from "./fish-growth.js";
@@ -376,7 +377,7 @@ function tickVisualPose(fish, nextVx, nextVy, realDelta, target, traits) {
   let turnProgress = clamp(Number.isFinite(source.turnProgress) ? source.turnProgress : 1, 0, 1);
   // A fish sculling a little backwards to hold station can keep
   // watching the object of interest even while its velocity reverses.
-  const looking = Number.isFinite(lookX) && Math.abs(nextVx) < 0.38;
+  const looking = Number.isFinite(lookX) && (target.backFin || Math.abs(nextVx) < 0.38);
   const heading = looking ? lookX - fish.x : nextVx;
   const desired = Math.abs(heading) > (looking ? 0.42 : FACING_THRESHOLD)
     ? Math.sign(heading) : targetFacing;
@@ -552,7 +553,8 @@ function tickIndividual(fish, index, state, school, bubbles, space, realDelta, s
     vx = (x - fish.x) / realDelta;
   }
 
-  const visual = tickVisualPose(fish, vx, vy, realDelta, target, traits);
+  const poseTarget = evasion ? { choreography: choreographyFor(state, "playful-chase") } : target;
+  const visual = tickVisualPose(fish, vx, vy, realDelta, poseTarget, traits);
   const posedVy = vy;
   const posedFish = { ...fish, visual };
   const minimumY = surfaceSafeY(posedFish, state, x);
@@ -594,7 +596,7 @@ function tickIndividual(fish, index, state, school, bubbles, space, realDelta, s
   y += forageDip;
 
   const finalVisual = posedVy === vy ? visual
-    : tickVisualPose(fish, vx, vy, realDelta, target, traits);
+    : tickVisualPose(fish, vx, vy, realDelta, poseTarget, traits);
   let activity = activityFrame.activity;
   if (target.peck > 0 && !Number.isFinite(activity.contactX)) {
     const mouth = fishMouthPosition({ ...fish, x, y, visual: finalVisual }, state, index);

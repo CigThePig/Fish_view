@@ -89,6 +89,8 @@ A fish pushes with a short bout of tail strokes and coasts until it needs anothe
 
 Open `index.html?preview=mature` on the local server for a disposable daylight aquarium. It skips loading and saving, including on reset. The regular address still grows a persistent aquarium from a hatchling.
 
+[Watch a game of tag](docs/motion/Tag.mp4). One fish bolts, the pursuer ducks back, and the two trade places on the way home. Open `behaviors.html?activity=playful-chase&numericSeed=83&focus=1` locally to compare it with Individual follow and Companion cruise. Uncheck **Show only featured fish** to see the same action in the crowd. This filter changes only what gets drawn.
+
 Watch the [turn study](docs/motion/Reversal.mp4) from left to right. The first swimmer flips its profile, the second suddenly grows another eye, and the current one carries the visible eye around the bend as the tail folds away. The [earlier stroke study](docs/motion/Stroke-Study.mp4) compares the original, continuous thrust and the first burst-and-coast swimmer from top to bottom.
 
 Append `&fps=10` or `&fps=30` to the mature preview URL to compare the same swimmer at different presentation rates. Extra frames use intermediate joint positions, stroke phase and heading. The renderer draws the glyphs again without blending frames or changing decisions.
@@ -96,13 +98,14 @@ Append `&fps=10` or `&fps=30` to the mature preview URL to compare the same swim
 To capture native 800 × 480 video with the production renderer, install the project dependencies and put FFmpeg with libx264 on PATH.
 
 ```sh
+npm run capture:motion -- --scene=playful-chase --focus --seconds=10 --output=.audit-output/tag.mp4
 npm run capture:motion -- --seed=239 --seconds=60 --output=.audit-output/tank.mp4
 git worktree add --detach ../fish-before 3379019897db7b83e51a4f9d292000acf97f48c0
 npm run capture:motion -- --source=../fish-before --seed=239 --seconds=60 --output=.audit-output/before.mp4
 npm run capture:motion -- --mode=solo --warmup=0 --seconds=24 --fps=20 --output=.audit-output/turn.mp4
 ```
 
-Defaults are seed 83, day 395 at noon, 35 seconds of warm-up and 40 seconds of unforced motion. Current captures support `--fps=10`, `20` (default) and `30`. Older checkouts render at 10 fps. Choose a fresh output path per run. Try `--day=0` for the hatchling, or `--mode=press --seed=5` for a hold at 2 s, drag at 6 s and release at 10 s. Add `--trace` to send one JSON record per **simulation tick** to stdout for comparison after viewing.
+Defaults are seed 83, day 395 at noon, 35 seconds of warm-up and 40 seconds of unforced motion. With `--scene`, the recording starts immediately from the lab setup, without a warm-up. Current captures support `--fps=10`, `20` (default) and `30`. Older checkouts render at 10 fps. Choose a fresh output path per run. Try `--day=0` for the hatchling, or `--mode=press --seed=5` for a hold at 2 s, drag at 6 s and release at 10 s. Add `--trace` to send one JSON record per **simulation tick** to stdout for comparison after viewing.
 
 ## License
 

@@ -1,5 +1,6 @@
 // Native-size observation with the same tick and incremental draw as app.js.
 // To compare another checkout, pass --source=../other (no install needed there).
+import { focusScene } from "../src/dev/focus-scene.js";
 import { createCanvas } from "@napi-rs/canvas";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -13,6 +14,8 @@ const { values } = parseArgs({
   options: {
     source: { type: "string", default: fileURLToPath(new URL("../", import.meta.url)) },
     fps: { type: "string" },
+    scene: { type: "string" },
+    focus: { type: "boolean" },
     seed: { type: "string", default: "83" },
     day: { type: "string", default: "395" },
     hour: { type: "string", default: "12" },
@@ -50,17 +53,23 @@ const fps = values.fps !== undefined ? integer("fps", 10, 30) : createMotionRend
 const ticks = 10;
 if (fps % ticks || (!createMotionRenderer && fps !== ticks)) throw new Error("Unsupported presentation rate");
 const draw = createMotionRenderer?.() ?? ((_, state) => render(state));
-const visible = (state) => mode === "solo" ? { ...state, school: [] } : state;
+// Stage just the initial conditions. The regular aquarium owns every tick,
+// including decisions to leave the scene. Focus only affects the drawing.
+const showcase = values.scene && await load("dev/behavior-showcase.js");
+const scene = showcase && showcase.SHOWCASE_SCENARIOS.find((s) => s.id === values.scene);
+if (values.scene && (!scene || mode !== "natural")) throw new Error("Choose a showcase scene without --mode");
+if (values.focus && !scene) throw new Error("--focus requires --scene");
 
 async function* frames() {
-  let state = advanceAquariumHistory(createAquariumState({ seed, wallClockHours }), day);
+  let state = scene ? showcase.createShowcaseState({ scenario: scene.id, seed })
+    : advanceAquariumHistory(createAquariumState({ seed, wallClockHours }), day);
   if (mode === "solo") {
     // Stage an adult; hide shoals only in the drawing, not the simulation.
     const actor = { ...state.individuals[0], ageDays: 395, x: 27, y: 8, vx: 0.45, vy: 0 };
     state = { ...state, individuals: [actor] };
   }
-  for (let i = 0; i < warmup * ticks; i += 1) state = tick(state, 1 / ticks);
-  let previous = visible(state);
+  for (let i = 0; !scene && i < warmup * ticks; i += 1) state = tick(state, 1 / ticks);
+  let previous = state;
   for (let i = 0; i < seconds * ticks; i += 1) {
     if (mode === "press") {
       if (i === 20) state = applyTouch(state, 26, 10);
@@ -68,15 +77,15 @@ async function* frames() {
       if (i === 100) state = applyRelease(state);
     }
     state = tick(state, 1 / ticks);
-    const current = visible(state);
     for (let frame = 1; frame <= fps / ticks; frame++) {
-      renderer.draw(draw(previous, current, frame / (fps / ticks)));
+      const view = draw(previous, state, frame / (fps / ticks));
+      renderer.draw(values.focus || mode === "solo" ? focusScene(view, scene) : view);
       yield Buffer.from(canvas.data());
     }
-    previous = current;
+    previous = state;
     if (values.trace) {
       const fish = state.individuals.map(({ seed, activity, x, y, vx, vy, swim, visual }) =>
-        ({ seed, activity: activity.current, x, y, vx, vy, swim, visual }));
+        ({ seed, activity: activity.current, targetId: activity.targetId, age: activity.ageRealSeconds, x, y, vx, vy, swim, visual }));
       if (!process.stdout.write(JSON.stringify({ seconds: i / ticks, fish }) + "\n")) {
         await once(process.stdout, "drain");
       }
@@ -92,4 +101,4 @@ const encoder = spawn("ffmpeg", [
 ], { stdio: ["pipe", "ignore", "inherit"] });
 const [[code]] = await Promise.all([once(encoder, "close"), pipeline(frames(), encoder.stdin)]);
 if (code !== 0) throw new Error(`ffmpeg failed with exit code ${code}`);
-console.error(`${output} · ${mode} · seed ${seed} · day ${day} · ${seconds}s at ${fps} fps`);
+console.error(`${output} · ${scene ? scene.id : mode} · seed ${seed} · ${seconds}s at ${fps} fps`);

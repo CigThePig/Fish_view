@@ -22,6 +22,7 @@ function swimmer(a, b, t) {
       ...first,
       phase: (first.phase + t * arc) % TAU,
       effort: lerp(first.effort, last.effort, t),
+      nearGlass: lerp(first.nearGlass ?? 0, last.nearGlass ?? 0, t),
       bend: lerp(first.bend, last.bend, t),
       tailHeading: lerp(first.tailHeading, last.tailHeading, t),
     };

@@ -43,7 +43,6 @@ import {
   laneForDepth,
   schoolDepthScale,
   scatteredDepth,
-  spreadDepth,
 } from "./depth.js";
 import { bodyFillForDepth, mixColor, MASK_SYMBOLS, scenePalette } from "./palette.js";
 import {
@@ -733,9 +732,8 @@ function waterBandDepth(background, pixelY) {
 }
 
 function drawIndividuals(builder, state, palette, metrics, deformationStrength) {
-  const count = state.individuals.length;
   state.individuals.forEach((fish, index) => {
-    const distance = spreadDepth(state.seed, fish.seed, index, count, state.elapsedRealSeconds);
+    const distance = individualVisualDepth(fish, index, state);
     const lane = laneForDepth(distance);
     const parts = individualParts(fish, state, palette, metrics, deformationStrength, {
       verticalDepth: waterBandDepth(builder.background, fish.y * metrics.cellHeight),

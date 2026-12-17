@@ -8,7 +8,7 @@ const TAU = 2 * Math.PI;
 // Count *cycles* rather than frames. A change of intent can end a bout early
 // but never resets the travelling wave. All motor values are transient.
 export function swimStroke(fish, traits, {
-  travel, speed, demand, headingChange, lift, delta, motionScale,
+  travel, speed, demand, headingChange, lift, delta, motionScale, sprint = false,
 }) {
   const previous = fish.swim;
   const small = clamp((7 - fishSpriteWidth(fish)) / 5, 0, 1);
@@ -32,12 +32,16 @@ export function swimStroke(fish, traits, {
     : 0.12 + demand * 0.54 + Math.max(0, deficit) * 1.25 + headingChange * 0.38;
   const response = load > oldEffort ? 10 : 4.9;
   const effort = oldEffort + (clamp(load, 0.08, 1) - oldEffort) * (1 - Math.exp(-response * delta));
-  const frequency = (0.22 + effort * (1.04 + small * 0.48 + traits.activity * 0.56))
+  const frequency = (0.22 + effort * (1.04 + small * 0.48 + traits.activity * 0.56 + (sprint ? 0.68 : 0)))
     * (0.68 + 0.32 * motionScale);
   const phase = (oldPhase + TAU * frequency * delta) % TAU;
   const oldBend = previous?.bend ?? 0;
   const bend = oldBend + (clamp(lift * 1.9, -1, 1) - oldBend) * (1 - Math.exp(-5 * delta));
-  const swim = { phase, effort, bend, cycles: Math.max(0, cycles - delta * frequency) };
+  // A game draws the pair into the same foreground water. Keep the
+  // return to each fish's usual stratum slower than the approach.
+  const near = previous?.nearGlass ?? 0;
+  const nearGlass = near + ((sprint ? 1 : 0) - near) * (1 - Math.exp(-delta * (sprint ? 2.2 : 0.85)));
+  const swim = { phase, effort, bend, nearGlass, cycles: Math.max(0, cycles - delta * frequency) };
 
   // Sample the pushes at mid-step so the force peaks on the centre crossing.
   const sweep = Math.sin(phase - Math.PI * frequency * delta - 3.2);

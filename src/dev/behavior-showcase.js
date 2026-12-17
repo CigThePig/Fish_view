@@ -44,8 +44,7 @@ export const SHOWCASE_SCENARIOS = Object.freeze([
   Object.freeze({ id: "school-follow", label: "School follow", subjects: [SUBJECT_INDEX], loopSeconds: 10 }),
   Object.freeze({ id: "individual-follow", label: "Individual follow", subjects: [SUBJECT_INDEX, COMPANION_INDEX], loopSeconds: 10 }),
   Object.freeze({ id: "companion-cruise", label: "Companion cruise", subjects: [SUBJECT_INDEX, COMPANION_INDEX], loopSeconds: 38 }),
-  // Long enough to show the whole arc: the closing run, the break when the
-  // chaser arrives, and the two fish drifting apart again.
+  // Show the head start, both legs of the pursuit and the drift apart.
   Object.freeze({ id: "playful-chase", label: "Playful chase", subjects: [SUBJECT_INDEX, COMPANION_INDEX], loopSeconds: 9.5 }),
   // Long enough to show the whole arc now that the graze line is measured to
   // the mouth: a visible final descent, the arrival, and enough of the creep

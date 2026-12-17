@@ -1,30 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ACTIVITIES, createActivityState } from "../src/sim/fish-activities.js";
-import { choreographyFor, steerActivityVelocity } from "../src/sim/fish-choreography.js";
-import { sceneTuning } from "../src/sim/choreography-tuning.js";
+import { ACTIVITIES, createActivityState, resolveActivityTarget } from "../src/sim/fish-activities.js";
+import { steerActivityVelocity } from "../src/sim/fish-choreography.js";
 import { stockedAquarium } from "./support/aquarium.js";
 
 function breakTarget(state, fish) {
-  const tuning = sceneTuning(state, ACTIVITIES.playfulChase);
-  return {
-    x: fish.x + 4,
-    y: fish.y,
-    speed: tuning.breakGlideSpeed,
-    postureBias: 0,
-    companionTarget: true,
-    playfulChase: true,
-    chaseTuning: tuning,
-    choreographyPhase: "break",
-    choreography: choreographyFor(state, ACTIVITIES.playfulChase, "playful-chase:break"),
-  };
+  const partner = { ...state.individuals[1], seed: fish.activity.targetId, x: fish.x + 3, y: fish.y };
+  return resolveActivityTarget(fish, 0, { ...state, individuals: [fish, partner] },
+    { ...fish.activity, ageRealSeconds: fish.activity.ageRealSeconds + 0.1 });
 }
 
 function chaseFish(source, ageRealSeconds) {
   return {
     ...source,
-    vx: 2.9,
+    vx: 8,
     vy: 0,
     activity: {
       ...createActivityState(ACTIVITIES.playfulChase),
@@ -48,8 +38,8 @@ test("first ending-break frame eases down from intercept speed instead of snappi
   });
   const speed = Math.hypot(steered.vx, steered.vy);
 
-  assert.ok(speed > 2.4, `first break frame collapsed to ${speed.toFixed(3)} rows/s`);
-  assert.ok(speed < 2.9, `first break frame did not begin decelerating: ${speed.toFixed(3)} rows/s`);
+  assert.ok(speed > 5.4, `first break frame collapsed to ${speed.toFixed(3)} rows/s`);
+  assert.ok(speed < 8, `first break frame did not begin decelerating: ${speed.toFixed(3)} rows/s`);
 });
 
 test("opening chase hesitation still uses the quiet break profile", () => {

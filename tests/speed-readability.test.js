@@ -1,3 +1,4 @@
+import { PLAY_LIMIT } from "../src/sim/play.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -189,7 +190,7 @@ test("locomotion temperament changes steering for identical activity geometry", 
   );
 });
 
-test("playful-chase evader can burst toward four rows per second while the chaser surge stays bounded", () => {
+test("playful-chase evader breaks into a sprint while the chaser surge stays bounded", () => {
   const base = stockedAquarium({ seed: 2020, wallClockHours: 12 });
   const chaserSource = base.individuals[0];
   const chasedSource = base.individuals[1];
@@ -237,10 +238,7 @@ test("playful-chase evader can burst toward four rows per second while the chase
         evasionCeiling: evasion.maximumSpeed,
       };
       currentRun.push(sample);
-      // Grade the four-row ceiling on the authored opening beat itself. The
-      // longest generic evasion run is often a later pursuit run capped at 3.0,
-      // so sorting runs by duration and calling the winner "opening escape"
-      // silently measured the wrong part of the chase after phase rewind was fixed.
+      // Grade the head start separately from the return sprint.
       if (semanticPhase === CHASE_ARC_PHASES.escape) openingEscape.push(sample);
     } else if (currentRun.length) {
       evasionRuns.push(currentRun);
@@ -286,21 +284,21 @@ test("playful-chase evader can burst toward four rows per second while the chase
     + `intercept chaser avg/peak=${averageInterceptChaser.toFixed(3)}/${peakInterceptChaser.toFixed(3)} rows/s`,
   );
 
-  assert.ok(averagePanel >= 8, `chased fish averaged only ${averagePanel.toFixed(2)} visible px/s during evasion`);
-  assert.ok(medianPanel >= 7.5, `chased fish median escape speed was only ${medianPanel.toFixed(2)} visible px/s`);
-  assert.equal(openingPeakCeiling, 4, "the opening escape no longer exposes the authored 4 rows/s burst ceiling");
+  assert.ok(averagePanel >= 45, `chased fish averaged only ${averagePanel.toFixed(2)} visible px/s during evasion`);
+  assert.ok(medianPanel >= 42, `chased fish median escape speed was only ${medianPanel.toFixed(2)} visible px/s`);
+  assert.equal(openingPeakCeiling, PLAY_LIMIT - 1, "reserve catch-up speed for the pursuer");
   assert.ok(
-    openingPeakLogical >= 2.5,
+    openingPeakLogical >= 5,
     `chased fish never made a materially faster opening burst; logical peak was ${openingPeakLogical.toFixed(3)} rows/s`,
   );
   assert.ok(burstFrames >= 2, `the >2.5 rows/s opening escape lasted only ${burstFrames} frames`);
-  assert.ok(openingPeakLogical <= 4.01, `chased fish exceeded its 4 rows/s escape ceiling at ${openingPeakLogical.toFixed(3)}`);
+  assert.ok(openingPeakLogical <= openingPeakCeiling + 0.01, `chased fish exceeded its escape ceiling at ${openingPeakLogical.toFixed(3)}`);
   assert.ok(
-    peakInterceptChaser >= 2.4,
+    peakInterceptChaser >= 5,
     `chaser never exercised the authored intercept surge; peak was ${peakInterceptChaser.toFixed(3)} rows/s`,
   );
   assert.ok(
-    peakInterceptChaser <= 3.01,
-    `chaser exceeded its 3 rows/s intercept ceiling at ${peakInterceptChaser.toFixed(3)}`,
+    peakInterceptChaser <= PLAY_LIMIT + 0.01,
+    `chaser exceeded its intercept ceiling at ${peakInterceptChaser.toFixed(3)}`,
   );
 });

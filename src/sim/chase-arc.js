@@ -29,19 +29,10 @@ function finitePositive(value, fallback) {
 export function chaseArcBoundaries(tuning = null) {
   const breakSeconds = finitePositive(tuning?.breakSeconds, CHASE_DEFAULT_BREAK_SECONDS);
 
-  // At the authored 6.2 second chase the broad windows land near 0.78, 3.78,
-  // 4.6 and 6.2 seconds. The target does not spend the whole escape window
-  // fleeing: chaseArcPhase keeps engagement until the pair is physically close
-  // or until the final short escape window is reached. That gives us a readable
-  // deliberate close, a real burst, time to close again, then the final juke.
-  const engageEnd = clamp(Math.min(0.78, breakSeconds * 0.16), 0.12, breakSeconds * 0.28);
-  const remainingAfterEngage = Math.max(0.2, breakSeconds - engageEnd);
-  const escapeDuration = clamp(
-    Math.min(3, remainingAfterEngage * 0.62),
-    0.5,
-    remainingAfterEngage * 0.68,
-  );
-  const escapeEnd = Math.min(breakSeconds - 0.8, engageEnd + escapeDuration);
+  // A short head start, then a sustained run. At the default pace a
+  // three-second pause used to outlast most of the visible escape.
+  const engageEnd = clamp(breakSeconds * 0.13, 0.12, 0.78);
+  const escapeEnd = engageEnd + clamp(breakSeconds * 0.095, 0.12, 0.58);
   const roomAfterEscape = Math.max(0.25, breakSeconds - escapeEnd);
   const interceptDuration = clamp(
     Math.min(1.6, breakSeconds * 0.26),
@@ -68,7 +59,7 @@ export function chaseArcPhase(ageRealSeconds, distance, tuning = null) {
   );
   const panicFar = finitePositive(tuning?.panicFarRows, radius * 0.74);
   const bounds = chaseArcBoundaries(tuning);
-  const forcedEscapeStart = Math.max(bounds.engageEnd, bounds.escapeEnd - 0.72);
+  const forcedEscapeStart = Math.max(bounds.engageEnd, bounds.escapeEnd - 0.28);
 
   // Recognition gates the opening only. Production selection begins inside
   // this radius, while hand-posed/lab states may start farther away and wait.

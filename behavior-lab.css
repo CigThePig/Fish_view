@@ -140,6 +140,12 @@
   text-transform: uppercase;
 }
 
+.tuning__controls .focus-control {
+  display: flex;
+  align-items: center;
+  flex-basis: 100%;
+}
+
 .tuning__controls select {
   min-height: 40px;
   padding: 0.5rem 0.7rem;

@@ -99,7 +99,8 @@ test("motor memory stays bounded and continuous across real intent changes, then
     for (const [index, fish] of state.individuals.entries()) {
       const before = previous.individuals[index];
       const { swim } = fish;
-      assert.equal(Object.keys(swim).length, 5);
+      assert.equal(Object.keys(swim).length, 6);
+      assert.ok(swim.nearGlass >= 0 && swim.nearGlass <= 1);
       assert.ok(Object.values(swim).every(Number.isFinite));
       assert.ok(swim.effort >= 0 && swim.effort <= 1 && Math.abs(swim.bend) <= 1);
       assert.ok(swim.cycles >= 0 && swim.cycles < 2 && Math.abs(swim.tailHeading) <= 1);
@@ -107,7 +108,7 @@ test("motor memory stays bounded and continuous across real intent changes, then
       if (!before.swim) continue;
       if (before.activity.current !== fish.activity.current) changes++;
       const step = (swim.phase - before.swim.phase + tau) % tau;
-      assert.ok(step > 0 && step < 1.5);
+      assert.ok(step > 0 && step < (swim.nearGlass > (before.swim.nearGlass ?? 0) ? 1.91 : 1.5));
       const pose = turnPose(fish);
       if (Math.abs(swim.tailHeading - pose.facing * pose.widthScale) > 0.15) delayed++;
     }
