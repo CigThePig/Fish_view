@@ -44,7 +44,9 @@ test("first ending-break frame eases down from intercept speed instead of snappi
 
 test("opening chase hesitation still uses the quiet break profile", () => {
   const state = stockedAquarium({ seed: 4242, wallClockHours: 12 });
-  const fish = chaseFish(state.individuals[0], 1);
+  // The initiator is the pursuer in open water. At the wall the guest
+  // hesitates instead, which is covered in the mirrored wall cases.
+  const fish = chaseFish({ ...state.individuals[0], x: state.cols / 2 }, 1);
   const steered = steerActivityVelocity(fish, breakTarget(state, fish), {
     realDelta: 0.1,
     motionScale: 1,

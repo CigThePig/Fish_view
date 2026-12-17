@@ -62,6 +62,9 @@ test("at either wall the fish with room invites the other to follow it out", () 
     });
     const first = i => pairs.findIndex(pair => pair[i].vx * away > 3);
     assert.ok(first(0) >= 0 && first(0) + 2 < first(1));
+    const [inviting, waiting] = pairs[10];
+    assert.ok(inviting.vx * away > 3);
+    assert.ok(Math.hypot(waiting.vx, 2 * waiting.vy) <= 0.421);
     assert.ok(pairs.every(([a, b]) => (a.x - b.x) * away > 0));
     for (const sign of [1, -1]) {
       assert.ok(pairs.filter(pair => pair.every(f => f.vx * sign > 4)).length >= 8);
