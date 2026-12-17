@@ -48,10 +48,18 @@ for (const seed of options.seeds) {
       report.fishSamples++;
       const before = previous.individuals.find((other) => other.seed === fish.seed);
       const finite = [fish.x, fish.y, fish.vx, fish.vy, fish.ageDays, fish.visual.pitch,
-        fish.visual.targetPitch, fish.visual.turnProgress, ...Object.values(fish.drives)];
+        fish.visual.targetPitch, fish.visual.turnProgress, ...Object.values(fish.drives), ...Object.values(fish.swim ?? {})];
       if (!finite.every(Number.isFinite)) fail("non-finite fish state", index);
       if (fish.x < 0 || fish.x > state.cols || fish.y < 0 || fish.y > state.rows) fail("fish centre left the tank", index);
-      if (Math.hypot(fish.vx, fish.vy) > 2.5) fail("unbounded swimming speed", index);
+      const motor = fish.swim;
+      if (motor && (!(motor.phase >= 0 && motor.phase < 2 * Math.PI)
+        || !(motor.cycles >= 0 && motor.cycles < 2) || !(motor.effort >= 0 && motor.effort <= 1)
+        || !(Math.abs(motor.tailHeading) <= 1) || !(Math.abs(motor.bend) <= 1))) fail("invalid stroke", index);
+      // Four cells/s is the fastest authored startle escape, including
+      // evasion layered over another activity. Also check actual travel.
+      const ceiling = 4 + 1e-6;
+      if (Math.hypot(fish.vx, fish.vy) > ceiling) fail("unbounded swimming speed", index);
+      if (before && Math.abs(fish.x - before.x) > ceiling * options.dt + 1e-6) fail("horizontal jump", index);
       if (Math.abs(fish.visual.pitch) > MAX_FISH_PITCH_DEGREES + 1e-8
         || fish.visual.turnProgress < 0 || fish.visual.turnProgress > 1) fail("invalid pose", index);
       const activity = fish.activity;

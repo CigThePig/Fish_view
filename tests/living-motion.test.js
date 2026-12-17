@@ -8,10 +8,29 @@ import { stocked } from "../tools/stocked-aquarium.mjs";
 import { plantTargetPosition } from "../src/sim/fish-activities.js";
 import { swimmingFloor, turnPose } from "../src/sim/fish-motion.js";
 import { poseSprite } from "../src/render/fish-pose.js";
-import { spriteForFish } from "../src/sim/fish-growth.js";
+import { fishSpriteWidth, spriteForFish } from "../src/sim/fish-growth.js";
 
 const tank = () => stocked(createAquariumState({ seed: 83, wallClockHours: 12 }), 395);
 const tau = Math.PI * 2;
+
+test("a fish that grew at the glass swims back inside its new bounds on either side", () => {
+  for (const side of [1, -1]) {
+    let state = tank();
+    const fish = state.individuals[0];
+    const inset = fishSpriteWidth(fish) / 2;
+    const gap = (x) => side > 0 ? x : state.cols - x;
+    fish.x = side > 0 ? 1 : state.cols - 1;
+    fish.vx = -side * 0.8;
+    assert.ok(inset > 1);
+    for (let i = 0; i < 100 && gap(state.individuals[0].x) < inset; i++) {
+      const before = gap(state.individuals[0].x);
+      state = tick(state, 0.1);
+      const travel = gap(state.individuals[0].x) - before;
+      assert.ok(travel > 0 && travel <= 0.400001);
+    }
+    assert.ok(gap(state.individuals[0].x) >= inset);
+  }
+});
 
 test("open water alternates powered sweeps and glides inside the steering limits", () => {
   let fish = { ...tank().individuals[0], x: 20, y: 9, vx: 0.2, vy: 0 };

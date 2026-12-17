@@ -57,12 +57,12 @@ export function poseCoordinate(source, column, row, {
   const displayColumn = facing < 0 ? source.width - 1 - column : column;
   const sweep = Math.sin(phase - tail * 3.2);
   const localX = ((displayColumn - (source.width - 1) / 2)
-    + facing * tail ** 3 * sweep * sweep * 0.42 * deformationStrength) * turnScale
+    + facing * tail ** 3 * sweep * sweep * 0.55 * deformationStrength) * turnScale
     - trail * tail ** 2;
   const fin = Math.abs(sweep) * deformationStrength * tail ** 3;
   const localY = (row - (source.height - 1) / 2) * (1 - 0.14 * fin);
   // The head leads the pitch change. The caudal fin catches up last.
-  const bodyWave = (sweep * 0.34 * deformationStrength - bend * 0.35) * tail ** 2;
+  const bodyWave = (sweep * 0.45 * deformationStrength - bend * 0.35) * tail ** 2;
   const pitched = pitchCoordinate(localX, localY + bodyWave, {
     facing,
     pitch,

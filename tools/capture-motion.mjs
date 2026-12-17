@@ -12,6 +12,7 @@ import { parseArgs } from "node:util";
 const { values } = parseArgs({
   options: {
     source: { type: "string", default: fileURLToPath(new URL("../", import.meta.url)) },
+    fps: { type: "string" },
     seed: { type: "string", default: "83" },
     day: { type: "string", default: "395" },
     hour: { type: "string", default: "12" },
@@ -41,11 +42,15 @@ const load = (path) => import(pathToFileURL(resolve(values.source, "src", path))
 const { createAquariumState, applyTouch, applyContact, applyRelease } = await load("sim/state.js");
 const { advanceAquariumHistory } = await load("sim/aquarium-history.js");
 const { tick } = await load("sim/tick.js");
-const { render } = await load("render/render.js");
+const { render, createMotionRenderer } = await load("render/render.js");
 const { CanvasSceneRenderer } = await load("render/canvas-renderer.js");
 const canvas = createCanvas(800, 480);
 const renderer = new CanvasSceneRenderer(canvas);
-const fps = 10;
+const fps = values.fps !== undefined ? integer("fps", 10, 30) : createMotionRenderer ? 20 : 10;
+const ticks = 10;
+if (fps % ticks || (!createMotionRenderer && fps !== ticks)) throw new Error("Unsupported presentation rate");
+const draw = createMotionRenderer?.() ?? ((_, state) => render(state));
+const visible = (state) => mode === "solo" ? { ...state, school: [] } : state;
 
 async function* frames() {
   let state = advanceAquariumHistory(createAquariumState({ seed, wallClockHours }), day);
@@ -54,24 +59,28 @@ async function* frames() {
     const actor = { ...state.individuals[0], ageDays: 395, x: 27, y: 8, vx: 0.45, vy: 0 };
     state = { ...state, individuals: [actor] };
   }
-  for (let i = 0; i < warmup * fps; i += 1) state = tick(state, 1 / fps);
-  for (let i = 0; i < seconds * fps; i += 1) {
+  for (let i = 0; i < warmup * ticks; i += 1) state = tick(state, 1 / ticks);
+  let previous = visible(state);
+  for (let i = 0; i < seconds * ticks; i += 1) {
     if (mode === "press") {
       if (i === 20) state = applyTouch(state, 26, 10);
-      if (i >= 20 && i < 100) state = applyContact(state, 26 + Math.max(0, i - 60) * 0.36, 10, (i - 20) / fps);
+      if (i >= 20 && i < 100) state = applyContact(state, 26 + Math.max(0, i - 60) * 0.36, 10, (i - 20) / ticks);
       if (i === 100) state = applyRelease(state);
     }
-    state = tick(state, 1 / fps);
-    renderer.draw(render(mode === "solo" ? { ...state, school: [] } : state));
+    state = tick(state, 1 / ticks);
+    const current = visible(state);
+    for (let frame = 1; frame <= fps / ticks; frame++) {
+      renderer.draw(draw(previous, current, frame / (fps / ticks)));
+      yield Buffer.from(canvas.data());
+    }
+    previous = current;
     if (values.trace) {
-      const fish = state.individuals.map(({ seed, activity, x, y, vx, vy, swim }) =>
-        ({ seed, activity: activity.current, x, y, vx, vy, swim }));
-      if (!process.stdout.write(JSON.stringify({ seconds: i / fps, fish }) + "\n")) {
+      const fish = state.individuals.map(({ seed, activity, x, y, vx, vy, swim, visual }) =>
+        ({ seed, activity: activity.current, x, y, vx, vy, swim, visual }));
+      if (!process.stdout.write(JSON.stringify({ seconds: i / ticks, fish }) + "\n")) {
         await once(process.stdout, "drain");
       }
     }
-    // Own each frame while the encoder consumes it.
-    yield Buffer.from(canvas.data());
   }
 }
 

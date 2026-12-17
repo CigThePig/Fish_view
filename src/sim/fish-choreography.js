@@ -11,7 +11,7 @@ import {
   chaseArcPhase,
   chaseArcProgress,
 } from "./chase-arc.js";
-import { swimStroke } from "./swim.js";
+import { advanceSwimmer, swimStroke } from "./swim.js";
 import { WATERLINE_ROWS } from "./config.js";
 import { clamp, traitsFromSeed } from "./entities.js";
 import { fishSpriteWidth } from "./fish-growth.js";
@@ -386,8 +386,9 @@ export function steerActivityVelocity(fish, target, {
   const travel = !evasion && !target?.glassVisit && !target?.playfulChase
     && (activity === "cruise" || activity === "open-water-wander" || (target?.schoolTarget && distance > 5));
   if (spacing) {
-    desiredVx += spacing.x * requestedSpeed;
-    desiredVy += spacing.y * requestedSpeed;
+    const weight = target.schoolTarget ? requestedSpeed : (travel ? 0.8 : 0.46) * motionScale;
+    desiredVx += spacing.x * weight;
+    desiredVy += spacing.y * weight * (target.schoolTarget ? 1 : 0.77);
   }
   if (travel || (!evasion && target?.bubbleTarget && target.choreographyPhase === "pursue")) {
     desiredVy += passing * correctionSpeed;
@@ -423,7 +424,9 @@ export function steerActivityVelocity(fish, target, {
     const priorAge = Math.max(0, Number.isFinite(fish.activity?.ageRealSeconds)
       ? fish.activity.ageRealSeconds
       : 0);
-    const age = priorAge + delta;
+    // On a spontaneous invitation the old follower clock can already
+    // exceed the entire game. Start this first beat at age zero.
+    const age = fish.activity?.current === "playful-chase" ? priorAge + delta : 0;
     const agility = chaseBodyAgility(fish);
 
     if (chasePhaseName === CHASE_ARC_PHASES.escape) {
@@ -507,6 +510,24 @@ export function steerActivityVelocity(fish, target, {
   const desiredDirection = safeNormalize(desiredVx, desiredVy, direction.x, direction.y);
   const currentSpeed = Math.hypot(fish.vx, fish.vy);
   const currentDirection = safeNormalize(fish.vx, fish.vy, desiredDirection.x, desiredDirection.y);
+  const blendResponse = accelerationResponse * (0.72 + clamp(behaviorBlend, 0, 1) * 0.28);
+  const stroke = swimStroke(fish, traits, {
+    travel,
+    demand: desiredSpeed,
+    speed: travel ? Math.hypot(fish.vx, 2 * fish.vy) : currentSpeed,
+    headingChange: 1 - currentDirection.x * desiredDirection.x - currentDirection.y * desiredDirection.y,
+    lift: desiredVy - fish.vy,
+    delta,
+    motionScale,
+  });
+  if (travel) {
+    const velocity = advanceSwimmer(fish, traits,
+      { ...desiredDirection, speed: desiredSpeed }, stroke, delta, blendResponse, turningResponse, maximumSpeed);
+    return {
+      ...velocity, swim: stroke.swim, desiredVx, desiredVy, desiredSpeed,
+      distance, choreography: profile, locomotionPace, evading: false,
+    };
+  }
   const turnEase = 1 - Math.exp(-delta * turningResponse);
   // A staged plant visit is a short authored sentence: arrive, inspect/settle,
   // then leave. Near the substrate, a graceful 180-degree steering arc can lose
@@ -527,18 +548,8 @@ export function steerActivityVelocity(fish, target, {
       turnTarget.x,
       turnTarget.y,
     );
-  const blendResponse = accelerationResponse * (0.72 + clamp(behaviorBlend, 0, 1) * 0.28);
-  const stroke = swimStroke(fish, traits, {
-    travel,
-    demand: desiredSpeed,
-    speed: currentSpeed,
-    headingChange: 1 - currentDirection.x * desiredDirection.x - currentDirection.y * desiredDirection.y,
-    lift: desiredVy - fish.vy,
-    delta,
-    motionScale,
-  });
-  const accelerationEase = 1 - Math.exp(-delta * (stroke.response ?? blendResponse));
-  let speed = currentSpeed + (stroke.command - currentSpeed) * accelerationEase;
+  const accelerationEase = 1 - Math.exp(-delta * blendResponse);
+  let speed = currentSpeed + (desiredSpeed - currentSpeed) * accelerationEase;
   // The startle bolt is intentionally a one-beat exception to ordinary
   // acceleration smoothing. Its window can close as soon as the evader opens
   // enough space to leave the panic/recognition range; if the floor only shaped

@@ -1,3 +1,4 @@
+import { motionSample } from "./motion.js";
 import { drawLivingWorld } from './living-world.js';
 import { mirrorRows } from "../art/mirror.js";
 import { PLANT_SPECIES_BY_ID } from "../art/plants.js";
@@ -29,7 +30,7 @@ import {
   surfaceBreakAmplitude,
 } from "../sim/interaction-events.js";
 import { drawWaterImpulses } from "./water-impulses.js";
-import { fishSubstrateY, individualVisualDepth, fishMouthPosition, forageActivity, turnPose } from "../sim/fish-motion.js";
+import { fishSubstrateY, individualVisualDepth, fishMouthPosition, forageActivity, turningFace, turnPose } from "../sim/fish-motion.js";
 import { createPlantFrameContext, createPlantSpecimen } from "../sim/plants.js";
 import { sample01, sampleRange, sampleSigned } from "../sim/prng.js";
 import { pitchCoordinate, pitchGlyphSpin } from "./fish-pitch.js";
@@ -670,21 +671,39 @@ function individualParts(fish, state, palette, metrics, deformationStrength = 1,
   });
   // The caudal fan turns into the stroke while the ribs follow the pitch.
   // Both use the existing bounded rotation cache.
-  const { spin, spinAspect } = pitchGlyphSpin(pitch, turning.facing, turning.widthScale, cellAspect);
-  const finPitch = pitch - 21 * Math.sin(phase - 3.2) * activityDeformation + 18 * bend;
-  const fin = pitchGlyphSpin(finPitch, turning.facing, turning.widthScale, cellAspect);
-  // The fin folds behind the flank at the narrowest part of the turn.
+  const body = pitchGlyphSpin(pitch, turning.facing, turning.widthScale, cellAspect);
+  const finPhase = phase - 3.2;
+  const flex = (16 * Math.cos(finPhase) - 19 * Math.sin(finPhase)) * activityDeformation + 16 * bend;
+  const fin = pitchGlyphSpin(pitch + flex, turning.facing, turning.widthScale, cellAspect);
+  const joint = pitchGlyphSpin(pitch + flex * 0.64, turning.facing, turning.widthScale, cellAspect);
   const fan = clamp((turning.widthScale - 0.25) / 0.46, 0.2, 1);
-  const glyphs = points.map((point) => positionedGlyph(metrics, {
-    char: point.char,
-    worldX: fish.x + point.x * scale,
-    worldY: fish.y + point.y * scale,
-    fg: maskColor(point.mask, fish.seed, masks),
-    scaleX: glyphWidthScale(turning.widthScale) * scale,
-    scaleY: point.tail === 1 ? scale * fan : scale,
-    spin: point.tail === 1 ? fin.spin : spin,
-    spinAspect: point.tail === 1 ? fin.spinAspect : spinAspect,
+  const glyphs = [];
+  const mark = (char, mask, x, y, rotation, width, height) => glyphs.push(positionedGlyph(metrics, {
+    char, worldX: fish.x + x * scale, worldY: fish.y + y * scale,
+    fg: maskColor(mask, fish.seed, masks), scaleX: width * scale, scaleY: height * scale,
+    ...rotation,
   }));
+  const face = turningFace(fish, turning);
+  const narrow = clamp(turning.widthScale * 1.4, 0.66, 1);
+  for (const point of points) {
+    if (face && "457".includes(point.mask)) continue;
+    const tail = point.mask === "6";
+    const rotation = point.tail === 1 ? fin : tail ? joint : body;
+    const exposure = clamp(Math.abs(point.x) - 0.65, 0, 1);
+    if (face && tail && exposure < 0.32) continue;
+    const size = tail ? fan * (turning.widthScale < 0.85 ? Math.max(exposure, fan) : 1) : 1;
+    mark(point.char, point.mask, point.x, point.y, rotation,
+      narrow * glyphWidthScale(turning.widthScale), size);
+  }
+  if (face) {
+    // The eye crosses the centre before the opposite cheek opens up.
+    // Retain each species' dorsal, belly and trailing fan throughout.
+    const { yaw, centre } = face;
+    mark("(", "7", -0.86 + yaw * 0.46, centre, body, 0.76, 1);
+    mark(")", "7", 0.86 + yaw * 0.46, centre, body, 0.76, 1);
+    mark("'", "4", yaw * 1.18, centre + 0.06, body, 0.86, 1);
+    mark("-", "5", face.x, face.y, body, 0.64, 0.7);
+  }
   const fill = fishBodyFill(sprite, metrics, {
     worldX: fish.x,
     worldY: fish.y,
@@ -969,7 +988,7 @@ function drawSubstrate(builder, state, palette, metrics) {
   }
 }
 
-export function render(state, { deformationStrength = 1 } = {}) {
+function environment(state) {
   const palette = scenePalette(state);
   const builder = builderForState(state, palette);
   const metrics = sceneMetrics(builder);
@@ -985,13 +1004,38 @@ export function render(state, { deformationStrength = 1 } = {}) {
   }
   drawSurfaceBreak(builder, state, palette, metrics);
   drawBubbles(builder, state, palette, metrics, LAYERS.ambient);
-  drawSchool(builder, state, palette, metrics);
   drawForageDebris(builder, state, palette, metrics);
   drawSubstrateSilt(builder, state, palette, metrics);
-  drawIndividuals(builder, state, palette, metrics, deformationStrength);
   drawWaterImpulses(builder, state, palette, metrics);
   drawSubstrate(builder, state, palette, metrics);
+  return { builder, palette, metrics };
+}
+
+function compose({ builder, palette, metrics }, state, deformationStrength) {
+  drawSchool(builder, state, palette, metrics);
+  drawIndividuals(builder, state, palette, metrics, deformationStrength);
   return finalizeScene(builder);
+}
+
+export function render(state, { deformationStrength = 1 } = {}) {
+  return compose(environment(state), state, deformationStrength);
+}
+
+// Keep a single tick's environment. Extra presentations only pose swimmers,
+// reusing the immutable habitat objects, damage signatures and glyphs.
+export function createMotionRenderer() {
+  let last;
+  let water;
+  return (previous, current, fraction = 1) => {
+    const base = fraction >= 1 ? current : previous;
+    if (last !== base) {
+      water = environment(base);
+      last = base;
+    }
+    const { builder } = water;
+    const copy = { ...builder, objects: builder.objects.slice(), glyphs: builder.glyphs.slice() };
+    return compose({ ...water, builder: copy }, motionSample(previous, current, fraction), 1);
+  };
 }
 
 // The lab draws on its own grid, and it has to keep the font's own 12x24 cell

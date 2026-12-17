@@ -6,7 +6,7 @@ import { render } from "../src/render/render.js";
 import { advanceAquariumHistory } from "../src/sim/aquarium-history.js";
 import { createBubbleEmitters, createBubbleWorldRecords } from "../src/sim/bubbles.js";
 import { createShowcaseState, tickShowcase } from "../src/dev/behavior-showcase.js";
-import { fishMouthPosition, forageActivity, substrateGrazeY } from "../src/sim/fish-motion.js";
+import { fishMouthPosition, turningFace, forageActivity, substrateGrazeY } from "../src/sim/fish-motion.js";
 import { createAquariumState, serializePersistentState } from "../src/sim/state.js";
 import { stockedAquarium } from "./support/aquarium.js";
 import { tick } from "../src/sim/tick.js";
@@ -64,7 +64,7 @@ test("shared mouth origins match drawn mouth anchors through growth, pitch and t
 
     const base = stockedAquarium({ seed: 5 });
     for (const species of individualSprites) for (const sprite of growthStagesFor(species.id)) {
-      for (const facing of [-1, 1]) for (const progress of [0.3, 0.7, 1]) {
+      for (const facing of [-1, 1]) for (const progress of [0.3, 0.5, 0.7, 1]) {
         const fish = {
           ...base.individuals[3], ...sprite, x: base.cols / 2, y: base.rows / 2,
           visual: { facing, targetFacing: -facing, turnProgress: progress, pitch: facing * 26, targetPitch: facing * 26 },
@@ -72,7 +72,7 @@ test("shared mouth origins match drawn mouth anchors through growth, pitch and t
         const state = { ...base, individuals: base.individuals.map((other, i) => i === 3 ? fish : other) };
         const scene = render(state, { deformationStrength: 0 });
         const object = scene.objects.find((object) => object.id.startsWith("individual:3:"));
-        const glyph = glyphsForObject(scene, object)[spriteMouthOffset(sprite).glyph];
+        const glyph = glyphsForObject(scene, object).at(turningFace(fish) ? -1 : spriteMouthOffset(sprite).glyph);
         const x = (glyph.x + 6 * glyph.scaleX) / (scene.width / state.cols);
         const y = (glyph.y + 12 * glyph.scaleY) / (scene.height / state.rows);
         const mouth = fishMouthPosition(fish, state, 3);

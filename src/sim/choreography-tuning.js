@@ -47,9 +47,9 @@ export const STEERING_PROFILES = Object.freeze({
   cruise: Object.freeze({
     accelerationResponse: 1.2,
     turningResponse: 1.12,
-    verticalSpeedScale: 0.58,
-    maximumSpeed: 1.22,
-    pitchScale: 0.78,
+    verticalSpeedScale: 0.46,
+    maximumSpeed: 3.5,
+    pitchScale: 0.54,
     pitchResponse: 3,
     turnDuration: 0.78,
   }),
@@ -57,9 +57,9 @@ export const STEERING_PROFILES = Object.freeze({
     accelerationResponse: 1.35,
     turningResponse: 1.45,
     verticalSpeedScale: 0.78,
-    maximumSpeed: 1.12,
-    approachRadius: 1.2,
-    arrivalSpeedScale: 0.45,
+    maximumSpeed: 3.1,
+    approachRadius: 3.8,
+    arrivalSpeedScale: 0.08,
     pitchScale: 0.68,
   }),
   "plant-investigate": Object.freeze({
@@ -112,7 +112,7 @@ export const STEERING_PROFILES = Object.freeze({
     turningResponse: 3.15,
     verticalSpeedScale: 1.38,
     minimumSpeed: 0.075,
-    maximumSpeed: 1,
+    maximumSpeed: 1.42,
     approachRadius: 2.1,
     arrivalSpeedScale: 0.32,
     positionGain: 0.92,
@@ -344,13 +344,13 @@ export const STEERING_PROFILES = Object.freeze({
 // a school stays tunable separately from the value every fish starts at.
 export const SCENE_TUNING = Object.freeze({
   cruise: Object.freeze({
-    speedBase: 0.38,
-    speedActivity: 0.46,
+    speedBase: 0.94,
+    speedActivity: 1,
     depthWaveRows: 2.1,
   }),
   "open-water-wander": Object.freeze({
-    speedBase: 0.38,
-    speedCuriosity: 0.24,
+    speedBase: 0.84,
+    speedCuriosity: 0.62,
     speedAffinity: 0.08,
   }),
   "plant-investigate": Object.freeze({
@@ -377,7 +377,7 @@ export const SCENE_TUNING = Object.freeze({
   }),
   "bubble-investigate": Object.freeze({
     acquireSpeed: 0.5,
-    pursueSpeed: 0.63,
+    pursueSpeed: 0.96,
     inspectSpeed: 0.16,
     standoffRows: 0.58,
     // Close inspection already used a tighter 0.48-row distance. Naming it

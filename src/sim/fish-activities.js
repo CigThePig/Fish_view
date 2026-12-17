@@ -718,7 +718,8 @@ function activityChoices(fish, index, state, {
       const crossing = companion.distance < 4.8 && companion.compatibility > 0.52
         && (other.x - fish.x) * fish.vx > 0
         && Math.hypot(other.vx - fish.vx, other.vy - fish.vy) > 0.55;
-      const availableForPlay = companion.fish.behavior?.current !== 'rest'
+      const availableForPlay = !companion.fish.attention
+        && companion.fish.behavior?.current !== 'rest'
         && companion.fish.behavior?.current !== 'forage';
       if (fish.activity?.current !== ACTIVITIES.playfulChase
         && availableForPlay && companion.distance <= chaseRecognitionRadius
@@ -752,13 +753,14 @@ function activityChoices(fish, index, state, {
 
     if (fish.activity?.current === ACTIVITIES.driftingInspect) return choices;
     const tuft = livingWorldRecords(state).filter((r) => r.kind === 'tuft'
-      && r.visibility > 0.8 && Math.hypot(r.x - fish.x, r.y - fish.y) < 8
+      && r.visibility > 0.8 && Math.hypot(r.x - fish.x, r.y - fish.y) < 8 + traits.curiosity * 4
       && r.y >= surfaceSafeY(fish, state, r.x)
       && r.y <= swimmingFloor(fish, state, r.x, index))
       .sort((a, b) => Math.hypot(a.x - fish.x, a.y - fish.y) - Math.hypot(b.x - fish.x, b.y - fish.y))[0];
+    // For a moving tuft, store only the signed horizontal approach side.
     if (tuft) choices.push(choice(ACTIVITIES.driftingInspect,
       0.86 + traits.curiosity * 0.38 + jitter(ACTIVITIES.driftingInspect),
-      { targetType: 'tuft', targetId: tuft.id }));
+      { targetType: 'tuft', targetId: tuft.id, targetX: Math.sign(fish.x - tuft.x) }));
 
     const plant = selectPlantTarget(fish, state, traits, affinities);
     if (plant) {
@@ -1255,8 +1257,11 @@ export function resolveActivityTarget(fish, index, state, activity, {
   if (activity.current === ACTIVITIES.driftingInspect) {
     const tuft = livingWorldRecords(state).find((r) => r.id === activity.targetId);
     if (!tuft || tuft.visibility < 0.35) return null;
-    const side = fish.seed % 2 ? -1 : 1;
-    const standoff = fishSpriteWidth(fish) / 2 + 0.55;
+    // Approach from the near side. A timid fish leaves more room for the
+    // drifting tuft and takes a little longer to close the last body length.
+    const side = Math.sign(activity.targetX ?? (fish.x - tuft.x))
+      || (fish.seed % 2 ? -1 : 1);
+    const standoff = fishSpriteWidth(fish) / 2 + 0.85 - traits.boldness * 0.64;
     const inspecting = Math.hypot(tuft.x - fish.x, tuft.y - fish.y) < standoff + 1.1;
     const top = surfaceSafeY(fish, state, tuft.x);
     const bottom = swimmingFloor(fish, state, tuft.x, index);
@@ -1264,8 +1269,9 @@ export function resolveActivityTarget(fish, index, state, activity, {
     return choreographed(state, activity.current, {
       x: clamp(tuft.x + side * standoff, spriteHalfWidth(fish), state.cols - spriteHalfWidth(fish)),
       y: tuft.y + (inspecting ? Math.sin(activity.ageRealSeconds * 1.8) * 0.16 : 0),
-      speed: inspecting ? 0.20 : 0.76,
-      postureBias: inspecting ? 5 : 0,
+      speed: inspecting ? 0.21 : 0.73 + traits.curiosity * 0.38,
+      lookX: inspecting ? tuft.x : null,
+      postureBias: inspecting ? clamp((tuft.y - fish.y) * 8, -10, 10) : 0,
       choreographyPhase: inspecting ? 'inspect' : 'approach',
     });
   }
@@ -1319,6 +1325,7 @@ export function resolveActivityTarget(fish, index, state, activity, {
       postureBias: arrived ? clamp((point.y - fish.y) * 2.6 - peek * 6, -9, 6) : 0,
       touchReact: true,
       holdPhase: hold,
+      lookX: arrived ? point.x : null,
       choreographyPhase: arrived
         ? "inspect"
         : attentionStandoff(attention) > 0 ? "standoff" : "approach",
@@ -1487,6 +1494,7 @@ export function resolveActivityTarget(fish, index, state, activity, {
         : inspecting ? tuning.inspectPitchDegrees : tuning.pursuePitchDegrees,
       bubbleTarget: true,
       predictedBubble: true,
+      lookX: inspecting ? bubble.worldX : null,
       choreographyPhase: phase,
     }, inspecting ? "bubble-investigate:inspect" : null);
   }
@@ -1562,6 +1570,8 @@ export function resolveActivityTarget(fish, index, state, activity, {
     const companion = findFish(state, activity.targetId, fish.seed);
     if (!companion) return null;
     if (activity.current === ACTIVITIES.playfulChase) {
+      // A partner who has turned to look at the glass has left the game.
+      if (companion.attention) return null;
       // One table for both halves of the chase: the chaser's closing speed here
       // and the evader's burst in chaseEvasionForFish() read the same entries.
       const tuning = sceneTuning(state, ACTIVITIES.playfulChase);
@@ -1874,6 +1884,34 @@ function noticedConsequence(fish, index, state, context) {
   return null;
 }
 
+// A faster neighbour overtaking a follower is a brief invitation to play.
+// The passing fish needn't be its favourite companion. Only the trailing
+// fish can take up the invitation, so the pair cannot chase one another.
+function passingPlaymate(fish, state, traits) {
+  if (traits.activity < 0.38 || traits.sociability < 0.34 || fish.drives.energy < 0.43
+    || state.timeOfDayHours < 6 || state.timeOfDayHours >= 20) return null;
+  const reach = sceneTuning(state, ACTIVITIES.playfulChase).recognitionRadiusRows;
+  const facing = fish.visual?.targetFacing ?? Math.sign(fish.vx);
+  let best = null;
+  let bestScore = 0;
+  for (const other of state.individuals) {
+    const ahead = facing * (other.x - fish.x);
+    if (ahead <= 0 || ahead > reach || facing * (other.vx - fish.vx) < 0.42
+      || facing * other.vx < 0.62 || other.behavior.current === "rest" || other.behavior.current === "forage"
+      || other.attention || other.activity.current === ACTIVITIES.playfulChase) continue;
+    const distance = Math.hypot(ahead, (other.y - fish.y) * 1.8);
+    if (distance > reach || distance < 1.65) continue;
+    const affinity = pairCompatibility(fish.seed, other.seed);
+    if (affinity < 0.66 - 0.13 * traits.boldness) continue;
+    const score = affinity + familiarityFor(fish, other.seed) - distance * 0.045;
+    if (score > bestScore) {
+      best = other;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 export function tickFishActivity(fish, index, state, realDelta, context = {}) {
   const traits = context.traits ?? traitsFromSeed(fish.seed, fish.history);
   const affinities = context.affinities ?? affinitiesFromSeed(fish.seed);
@@ -1972,6 +2010,15 @@ export function tickFishActivity(fish, index, state, realDelta, context = {}) {
     const held = activity.ageRealSeconds - (activity.surfaceStageStartedAt ?? 0);
     if ((stage === 0 && arrived) || (stage === 1 && held >= 2.8)) {
       activity = { ...activity, surfaceStage: stage + 1, surfaceStageStartedAt: activity.ageRealSeconds };
+    }
+  }
+  if (!attention && activity.previous !== ACTIVITIES.playfulChase
+    && (activity.current === ACTIVITIES.schoolFollow || activity.current === ACTIVITIES.individualFollow)
+    && activity.ageRealSeconds > activityDwell(fish, activity.current).minimum) {
+    const playmate = passingPlaymate(fish, state, traits);
+    if (playmate) {
+      activity = { ...createActivityState(ACTIVITIES.playfulChase, activity.current),
+        targetType: "fish", targetId: playmate.seed };
     }
   }
   let target = resolve(activity, attention);

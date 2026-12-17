@@ -15,34 +15,62 @@ export function swimStroke(fish, traits, {
   const energy = fish.drives?.energy ?? 0.5;
   const oldPhase = previous?.phase ?? sampleRange(fish.seed, 101, 0, TAU);
   const oldEffort = previous?.effort ?? 0.18;
-  const glide = travel && demand > 0.12 * motionScale && headingChange < 0.65;
+  const glide = travel && demand > 0.17 * motionScale && headingChange < 0.62;
   let cycles = glide ? (previous?.cycles ?? 0) : 0;
   const deficit = demand - speed;
-  if (glide && cycles <= 0 && speed < demand * (0.42 + traits.activity * 0.36 + energy * 0.12)) {
-    cycles = 0.52 + traits.boldness * 0.68 + energy * 0.34 + Math.sin(oldPhase) * 0.21;
+  const drive = traits.activity * 0.55 + energy * 0.45;
+  if (glide && cycles <= 0) {
+    // Vary the duration of a bout without resetting the travelling wave.
+    const breath = Math.sin((fish.activity?.ageRealSeconds ?? 0) * (0.68 + drive * 0.6)
+      + sampleRange(fish.seed, 102, 0, TAU));
+    const trigger = demand * (0.24 + drive * 0.62 + breath * 0.19);
+    if (speed < trigger) cycles = 0.56 + traits.boldness * 0.59 + drive * 0.42 + breath * 0.28;
   }
   const kicking = cycles > 0;
   const load = glide
-    ? kicking ? 0.59 + traits.boldness * 0.29 + small * 0.1 : 0.095
-    : 0.09 + demand * 0.65 + Math.max(0, deficit) * 1.25 + headingChange * 0.48;
-  const response = load > oldEffort ? 8 : 4.6;
+    ? kicking ? 0.7 + traits.boldness * 0.22 + small * 0.08 : 0.07
+    : 0.12 + demand * 0.54 + Math.max(0, deficit) * 1.25 + headingChange * 0.38;
+  const response = load > oldEffort ? 10 : 4.9;
   const effort = oldEffort + (clamp(load, 0.08, 1) - oldEffort) * (1 - Math.exp(-response * delta));
-  const frequency = (0.21 + effort * (0.87 + small * 0.56 + traits.activity * 0.55))
+  const frequency = (0.22 + effort * (1.04 + small * 0.48 + traits.activity * 0.56))
     * (0.68 + 0.32 * motionScale);
   const phase = (oldPhase + TAU * frequency * delta) % TAU;
   const oldBend = previous?.bend ?? 0;
   const bend = oldBend + (clamp(lift * 1.9, -1, 1) - oldBend) * (1 - Math.exp(-5 * delta));
   const swim = { phase, effort, bend, cycles: Math.max(0, cycles - delta * frequency) };
 
-  // A tail generates most thrust as it crosses the midline. While coasting,
-  // water drag bleeds off speed. Precision approaches keep their own braking.
-  const sweep = Math.sin(phase - 3.2);
-  const thrust = effort * (2.15 - 0.92 * sweep * sweep);
-  return {
-    swim,
-    command: glide ? (kicking ? demand * (0.55 + thrust) : 0) : demand,
-    response: glide ? (kicking ? 3.7 : 0.5 + small * 0.32) : null,
-  };
+  // Sample the pushes at mid-step so the force peaks on the centre crossing.
+  const sweep = Math.sin(phase - Math.PI * frequency * delta - 3.2);
+  const impulse = kicking ? demand * effort * (6.8 - 5.3 * sweep * sweep) : 0;
+  return { swim, impulse, scull: !glide };
+}
+
+// Work in square units (one row is two columns). Thrust goes towards
+// the aim while momentum continues along the old course. A fish can
+// scull sideways and brake before it has turned far enough to kick again.
+export function advanceSwimmer(fish, traits, aim, stroke, delta, response, turn, ceiling) {
+  const vx = fish.vx;
+  const vy = 2 * fish.vy;
+  const speed = Math.hypot(vx, vy);
+  const length = Math.max(1e-6, Math.hypot(aim.x, 2 * aim.y));
+  const x = aim.x / length;
+  const y = 2 * aim.y / length;
+  const along = vx * x + vy * y;
+  const steering = 1 - Math.exp(-turn * delta * (0.8 + traits.activity));
+  const brake = along < 0 || aim.speed < 0.16;
+  // A single sculling correction is enough to escape a perpendicular
+  // stall. Let the head clear the turn before loading the first push.
+  const scull = stroke.scull || (along < speed * 0.42 && !stroke.impulse);
+  const progress = fish.visual?.turnProgress ?? 1;
+  const purchase = clamp((progress - 0.19) * 2, 0.12, 1);
+  const drag = 0.39 + 0.17 * speed + (brake ? 2.4 + traits.boldness * 2.1 : 0);
+  const push = stroke.impulse * purchase * delta * response / 1.2;
+  const forward = push + (scull ? aim.speed * delta * 1.45 : 0);
+  const residual = steering * Math.max(0, along);
+  const nextX = vx * (1 - steering) + x * (forward + residual);
+  const nextY = vy * (1 - steering) + y * (forward + residual);
+  const scale = 1 / Math.max(1 + drag * delta, Math.hypot(nextX, nextY) / ceiling);
+  return { vx: nextX * scale, vy: nextY * scale / 2 };
 }
 
 // Pass on the side already open. A seed tie-break gives two fish at exactly
@@ -71,10 +99,10 @@ export function passingBias(fish, index, space, traits) {
   return bias * (1.04 - traits.boldness * 0.45);
 }
 
-// Followers can aim at the same shoal member for many seconds. Make room
-// around the swimmer's own body, independent of which small fish it follows.
+// Two swimmers can attend to the same bubble, tuft or shoal for seconds.
+// Reserve room around the body even when their depth lanes differ.
 // Scale the two axes separately for long bodies in the 12 × 24 character grid.
-export function schoolSpacing(fish, index, space, traits) {
+export function bodySpacing(fish, index, space, traits) {
   const self = space[index];
   let x = 0;
   let y = 0;

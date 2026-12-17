@@ -79,7 +79,7 @@ GitHub Pages stages the same application with `tools/build-pages.mjs`. The build
 
 The aquarium retains seeded personalities, learned familiarity, deliberate fish activities, size-aware feeding, fish growth, fortnightly arrivals, plant propagation, depth, snails, shrimp, drifting tufts and night lighting.
 
-The renderer composes native pixel artwork and uses dirty rectangles at the existing 10 Hz simulation cadence. Viewport fitting adds no per-frame layout reads or resize observer. Touch and gesture mapping read bounds only during input.
+The renderer composes native pixel artwork and uses dirty rectangles. The simulation and habitat update at 10 Hz. The browser poses fish at 20 fps by default. Viewport fitting adds no per-frame layout reads or resize observer. Touch and gesture mapping read bounds only during input.
 
 See [living habitat](docs/living-aquarium.md), [habitat depth](docs/habitat-depth.md), and [bubbles](docs/living-bubbles.md) for subsystem descriptions. The [retired prototype notes](docs/history/prototype-notes.md), [original brief](docs/phase-0-brief.md) and dated audits are historical evidence, not active orientation requirements.
 
@@ -89,15 +89,20 @@ A fish pushes with a short bout of tail strokes and coasts until it needs anothe
 
 Open `index.html?preview=mature` on the local server for a disposable daylight aquarium. It skips loading and saving, including on reset. The regular address still grows a persistent aquarium from a hatchling.
 
-The [stroke study](docs/motion/Stroke-Study.mp4) shows the original, an early continuous-thrust experiment and the integrated swimmer from top to bottom. To record with the production renderer, install the project dependencies and put FFmpeg with libx264 on PATH.
+Watch the [turn study](docs/motion/Reversal.mp4) from left to right. The first swimmer flips its profile, the second suddenly grows another eye, and the current one carries the visible eye around the bend as the tail folds away. The [earlier stroke study](docs/motion/Stroke-Study.mp4) compares the original, continuous thrust and the first burst-and-coast swimmer from top to bottom.
+
+Append `&fps=10` or `&fps=30` to the mature preview URL to compare the same swimmer at different presentation rates. Extra frames use intermediate joint positions, stroke phase and heading. The renderer draws the glyphs again without blending frames or changing decisions.
+
+To capture native 800 × 480 video with the production renderer, install the project dependencies and put FFmpeg with libx264 on PATH.
 
 ```sh
-npm run capture:motion -- --output=.audit-output/tank.mp4
+npm run capture:motion -- --seed=239 --seconds=60 --output=.audit-output/tank.mp4
 git worktree add --detach ../fish-before 3379019897db7b83e51a4f9d292000acf97f48c0
-npm run capture:motion -- --source=../fish-before --output=.audit-output/before.mp4
+npm run capture:motion -- --source=../fish-before --seed=239 --seconds=60 --output=.audit-output/before.mp4
+npm run capture:motion -- --mode=solo --warmup=0 --seconds=24 --fps=20 --output=.audit-output/turn.mp4
 ```
 
-Each run defaults to numeric seed 83, day 395 at noon, 35 seconds of warm-up and 40 seconds of unforced motion at 800 × 480 and 10 fps. Choose a fresh output path per run. Try `--day=0` for the hatchling, `--mode=solo --day=0 --warmup=0 --seconds=15` for the isolated adult or `--mode=press` for a hold and drag. Run `node tools/capture-motion.mjs --trace` to send one JSON record per frame to stdout for comparison after viewing.
+Defaults are seed 83, day 395 at noon, 35 seconds of warm-up and 40 seconds of unforced motion. Current captures support `--fps=10`, `20` (default) and `30`. Older checkouts render at 10 fps. Choose a fresh output path per run. Try `--day=0` for the hatchling, or `--mode=press --seed=5` for a hold at 2 s, drag at 6 s and release at 10 s. Add `--trace` to send one JSON record per **simulation tick** to stdout for comparison after viewing.
 
 ## License
 

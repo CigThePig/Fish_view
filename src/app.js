@@ -1,6 +1,6 @@
 import { DeveloperGesture, aquariumPoint } from "./platform/aquarium-input.js";
 import { CanvasSceneRenderer } from "./render/canvas-renderer.js";
-import { render } from "./render/render.js";
+import { createMotionRenderer } from "./render/render.js";
 import { clearPersistedState, loadPersistedState, savePersistedState } from "./platform/storage.js";
 import { VisibilityClock } from "./platform/visibility-clock.js";
 import { advanceAquariumHistory, historyDiagnostics } from "./sim/aquarium-history.js";
@@ -20,6 +20,10 @@ import { tick } from "./sim/tick.js";
 
 const TICK_INTERVAL = 1 / 10;
 const query = new URLSearchParams(globalThis.location.search);
+// Browser presentations per motor tick. A slower panel can display just
+// the endpoints without changing the path, biology or input cadence.
+const poses = ({ 10: 1, 20: 2, 30: 3 })[Number(query.get("fps"))] ?? 2;
+const present = createMotionRenderer();
 const requestedSeed = query.get("seed");
 const seed = requestedSeed ? hashSeed(requestedSeed) : DEFAULT_SEED;
 // Read when an aquarium is created rather than once at load: this page is a
@@ -49,6 +53,8 @@ const renderer = new CanvasSceneRenderer(canvas);
 const debugPanel = document.querySelector("#debug-panel");
 const gesture = new DeveloperGesture();
 
+let lastPose = poses;
+let previousState = state;
 let lastFrameTime = performance.now();
 let accumulator = 0;
 let sampleStartedAt = lastFrameTime;
@@ -124,8 +130,9 @@ function updateGrowthDiagnostics(state) {
   document.querySelector("#growth-output").textContent = lines.join("\n");
 }
 
-function drawVisible() {
-  const scene = render(state);
+function drawVisible(pose = poses) {
+  lastPose = pose;
+  const scene = present(previousState, state, pose / poses);
   const result = renderer.draw(scene);
   latestPlantMetrics = scene.metadata.plants;
   const previous = previousPlantSignatures;
@@ -207,9 +214,11 @@ function frame(timestamp) {
       if (heldSeconds > MAX_HOLD_SECONDS) endContact();
       else state = applyContact(state, contact.x, contact.y, heldSeconds);
     }
+    previousState = state;
     state = tick(state, TICK_INTERVAL);
   }
-  if (steps > 0) drawVisible();
+  const pose = Math.min(poses, 1 + Math.floor((accumulator + 1e-9) * poses / TICK_INTERVAL));
+  if (steps > 0 || pose > lastPose) drawVisible(pose);
   updateMetrics(timestamp);
   requestAnimationFrame(frame);
 }

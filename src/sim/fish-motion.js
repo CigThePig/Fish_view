@@ -179,6 +179,17 @@ export function turnPose(fish) {
   };
 }
 
+// During the crossing a side-on mouth would jump by a third of a
+// body length. Share the moving front view with bubble and silt origins.
+export function turningFace(fish, pose = turnPose(fish)) {
+  if (pose.widthScale >= 0.58) return null;
+  const sprite = spriteFor(fish);
+  if (spriteDimensions(sprite).width < 5) return null;
+  const yaw = fish.visual.targetFacing * (fish.visual.turnProgress - 0.5) * 5;
+  const { dx, dy } = spriteMouthOffset(sprite);
+  return { yaw, centre: dy, x: yaw * dx * 0.56, y: dy + 0.12 };
+}
+
 export function forageEligible(index) {
   // The first three individuals are the permanent mid-water cast. Keeping them
   // out of forage is the simplest deterministic way to preserve that visibility
@@ -362,6 +373,8 @@ export function mouthLeadColumns(fish, pitchDegrees, visualScale = 1) {
   const pitch = clamp(Number.isFinite(pitchDegrees) ? pitchDegrees : 0, -MAX_FISH_PITCH_DEGREES, MAX_FISH_PITCH_DEGREES)
     * Math.PI / 180;
   const pose = turnPose(fish);
+  const face = turningFace(fish, pose);
+  if (face) return face.x * visualScale;
   // The same rotation the renderer applies, foreshortened by the same turn and
   // done in row units and converted back: a lean shortens the reach forward as
   // it lengthens the reach down, and a compressed body has less of both.
@@ -382,6 +395,8 @@ export function fishMouthPosition(fish, state, index, pitchDegrees = fish.visual
   const angle = clamp(pitchDegrees, -MAX_FISH_PITCH_DEGREES, MAX_FISH_PITCH_DEGREES)
     * pose.widthScale * Math.PI / 180;
   const scale = individualVisualScale(fish, index, state);
+  const face = turningFace(fish, pose);
+  if (face) return { x: fish.x + face.x * scale, y: fish.y + face.y * scale };
   const x = mouth.dx * pose.widthScale;
   return {
     x: fish.x + (x * Math.cos(angle) - mouth.dy * Math.sin(angle) * aspect) * pose.facing * scale,
