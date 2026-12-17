@@ -652,13 +652,17 @@ function individualParts(fish, state, palette, metrics, deformationStrength = 1,
   const bend = deformationStrength * (fish.swim?.bend ?? 0);
   const masks = lane === null ? palette.masks : palette.depthLanes[lane].masks;
   const phase = fish.swim?.phase ?? sampleRange(fish.seed, 101, 0, TAU);
-  const pitch = Number.isFinite(fish.visual?.pitch) ? fish.visual.pitch : 0;
+  const face = turningFace(fish, turning);
+  // The frontal outline still has thickness when its heading crosses zero.
+  // Ease out the side view's lean so a tall fin cannot snap across the eye.
+  const profile = face ? clamp((turning.widthScale - 0.32) / 0.26, 0, 1) : 1;
+  const pitch = Number.isFinite(fish.visual?.pitch) ? fish.visual.pitch * profile : 0;
   const cellAspect = metrics.cellHeight / metrics.cellWidth;
   // During a pivot the tail is still on the departure side when the
   // nose has already cleared the glass. Keep the head and mouth registered.
   const projection = turning.facing * turning.widthScale;
   const trail = ((fish.swim?.tailHeading ?? projection) - projection)
-    * (spritePoints(sprite).width - 1) / 2;
+    * (spritePoints(sprite).width - 1) / 2 * profile;
   const points = poseSprite(sprite, {
     facing: turning.facing,
     phase,
@@ -683,7 +687,6 @@ function individualParts(fish, state, palette, metrics, deformationStrength = 1,
     fg: maskColor(mask, fish.seed, masks), scaleX: width * scale, scaleY: height * scale,
     ...rotation,
   }));
-  const face = turningFace(fish, turning);
   const narrow = clamp(turning.widthScale * 1.4, 0.66, 1);
   for (const point of points) {
     if (face && "457".includes(point.mask)) continue;

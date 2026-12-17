@@ -3,6 +3,7 @@ import test from "node:test";
 import { createCanvas } from "@napi-rs/canvas";
 import { CanvasSceneRenderer } from "../src/render/canvas-renderer.js";
 import { createMotionRenderer, render } from "../src/render/render.js";
+import { glyphsForObject } from "../src/render/scene.js";
 import { motionSample } from "../src/render/motion.js";
 import { turnPose } from "../src/sim/fish-motion.js";
 import { createAquariumState } from "../src/sim/state.js";
@@ -29,6 +30,22 @@ test("a wrapping tail keeps travelling forward as a pivot is reconsidered", () =
   assert.equal(motionSample(start, next, 1), next);
   after.seed += 1;
   assert.equal(motionSample(start, next, 0.5).individuals[0], fish);
+});
+
+test("a steep climbing turn carries the dorsal fin through the centre", () => {
+  const state = stocked(createAquariumState({ seed: 239, wallClockHours: 12 }), 395);
+  const fish = state.individuals[3];
+  Object.assign(fish, { x: 21, y: 6 });
+  function dorsalX(turnProgress) {
+    fish.visual = { pitch: -32, facing: -1, targetFacing: 1, turnProgress };
+    const scene = render(state);
+    const body = scene.objects.find((o) => o.id.startsWith("individual:3:"));
+    const fin = glyphsForObject(scene, body).reduce((a, b) => a.y < b.y ? a : b);
+    return fin.x + 6 * fin.scaleX;
+  }
+  // A flip of the full projected lean used to move the tip several
+  // character strokes sideways, even as the time interval approached zero.
+  assert.ok(Math.abs(dorsalX(0.48) - dorsalX(0.52)) < 6);
 });
 
 test("intermediate poses repaint exactly and leave the next motor tick unchanged", () => {
