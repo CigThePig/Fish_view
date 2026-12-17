@@ -32,7 +32,7 @@ export function opening(chaser, runner, state) {
   const bend = sampleRange(runner.seed ^ chaser.seed, 9102, 1.05, 1.52)
     + clamp((runway - 29) / 26, -0.22, 0.19);
   const sweep = 0.84 + clamp(Math.abs(chaser.y - runner.y) * 0.15, 0, 0.28);
-  return { dir, side, y: clamp(runner.y, 6.6, 10.9), bend, sweep };
+  return { dir, side, invite: dir !== heading, y: clamp(runner.y, 6.6, 10.9), bend, sweep };
 }
 
 // Work in square units until the velocity leaves this function. A row
@@ -48,15 +48,22 @@ function aim(fish, state, vx, vy, limit) {
   return { x: vx / length, y: vy / (2 * length), speed: Math.min(limit, length), maximumSpeed: limit };
 }
 
-// The other fish gets a head start. The pursuer swims toward the live
-// tail, so even a sudden change of course takes time to propagate.
-export function playIntent(chaser, runner, activity, state, tuning, escaping) {
-  const { dir, side, y, bend, sweep } = activity.play ?? opening(chaser, runner, state);
+// The pursuer swims toward the live tail. Even a sudden change of course
+// takes time to propagate.
+export function playIntent(initiator, partner, activity, state, tuning, guest) {
+  const { dir, side, y, bend, sweep, invite } = activity.play ?? opening(initiator, partner, state);
   const profile = steeringProfile(state, "playful-chase");
   const limit = Math.min(PLAY_LIMIT, profile.maximumSpeed);
   const bounds = chaseArcBoundaries(tuning);
   const age = activity.ageRealSeconds;
-  const fish = escaping ? runner : chaser;
+  // With its partner against the wall the initiator invites a chase by
+  // darting away first. Keep the opening approach and the exit independent
+  // of who got the head start. Both fish switch on the same tick.
+  const swap = invite && age >= bounds.engageEnd && age < bounds.breakSeconds;
+  const chaser = swap ? partner : initiator;
+  const runner = swap ? initiator : partner;
+  const escaping = swap ? !guest : guest;
+  const fish = guest ? partner : initiator;
   const traits = traitsFromSeed(fish.seed, fish.history);
   const rate = 0.9 + traits.activity * 0.17 + traits.boldness * 0.07;
   const dx = runner.x - chaser.x;

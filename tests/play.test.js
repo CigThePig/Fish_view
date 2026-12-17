@@ -44,6 +44,31 @@ test("a head start, a sustained run, then the other fish leads a return sprint",
   }
 });
 
+test("at either wall the fish with room invites the other to follow it out", () => {
+  const scenario = "playful-chase";
+  for (const away of [1, -1]) {
+    let state = createShowcaseState({ scenario, seed: 83 });
+    const [inner, outer] = showcaseSubjects(state, scenario);
+    const edge = away === 1 ? 0 : state.cols;
+    const individuals = state.individuals.slice();
+    for (const { fish, index } of [inner, outer]) {
+      const x = edge + away * (index === inner.index ? 15.2 : 10);
+      individuals[index] = { ...fish, x, vx: -away * Math.abs(fish.vx) };
+    }
+    state = { ...state, individuals };
+    const pairs = Array.from({ length: 60 }, () => {
+      state = tickShowcase(state, 0.1, scenario);
+      return showcaseSubjects(state, scenario).map(({ fish }) => fish);
+    });
+    const first = i => pairs.findIndex(pair => pair[i].vx * away > 3);
+    assert.ok(first(0) >= 0 && first(0) + 2 < first(1));
+    assert.ok(pairs.every(([a, b]) => (a.x - b.x) * away > 0));
+    for (const sign of [1, -1]) {
+      assert.ok(pairs.filter(pair => pair.every(f => f.vx * sign > 4)).length >= 8);
+    }
+  }
+});
+
 test("intentional trailing and flank swimming have different silhouettes and no sprint", () => {
   for (const scenario of ["individual-follow", "companion-cruise"]) {
     for (const seed of cast) {
